@@ -3,7 +3,7 @@ const conexion = require('../Database/db');
 exports.listarCategorias = (req, res) => {
     conexion.query('SELECT * FROM categoria', (error, categorias) => {
         if (error) categorias = [];
-        res.render('adminCategorias', { user: req.user, categorias });
+        res.render('AdminCategorias', { user: req.user, categorias });
     });
 };
 

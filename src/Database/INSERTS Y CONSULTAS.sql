@@ -153,14 +153,21 @@ SELECT
 
     const fecha = v => v ? (v instanceof Date ? v.toLocaleString('es-MX') : String(v)) : '—';
 
-git add .
-git commit -m "Sprint 6: Reservaciones, cancelaciones y reagendaciones"
-git push
-|-----------------------------------------------------------|
-    Inserts 
-|-----------------------------------------------------------|
+SHOW CREATE TABLE incidencia_pedido;
 
-hacer el usuario existente ADMIN
+SHOW CREATE TABLE solicitud_devolucion;
+
+SELECT *
+FROM tipo_producto
+WHERE codigo = 'EMPAQUETADO';
+
+SELECT *
+FROM unidad_medida
+WHERE codigo = 'pieza';
+
+SHOW CREATE TABLE producto_empaquetado_inventario;
+
+SHOW CREATE VIEW v_existencia_lote;
 
 UPDATE usuario_rol ur
 JOIN usuarios u
@@ -177,6 +184,8 @@ WHERE u.email = 'coso@gmail.com'
 VALUES ('Caja de rentas', 1);
 
 
+SELECT * FROM salones;
+
 INSERT IGNORE INTO caja (nombre, activo)
 VALUES
     ('Caja 01', 1),
@@ -184,3 +193,112 @@ VALUES
     ('Caja 03', 1);
 
 
+SELECT
+    t.TABLE_NAME AS tabla,
+    t.TABLE_ROWS AS filas_estimadas,
+    p.COUNT_READ AS lecturas,
+    p.COUNT_WRITE AS escrituras,
+
+    CASE
+        WHEN p.OBJECT_NAME IS NULL
+            THEN 'Sin estadísticas'
+
+        WHEN p.COUNT_STAR = 0
+            THEN 'Sin actividad registrada'
+
+        ELSE 'Utilizada'
+    END AS actividad
+
+FROM information_schema.TABLES t
+
+LEFT JOIN performance_schema.table_io_waits_summary_by_table p
+    ON p.OBJECT_SCHEMA = t.TABLE_SCHEMA
+    AND p.OBJECT_NAME = t.TABLE_NAME
+
+WHERE t.TABLE_SCHEMA = DATABASE()
+    AND t.TABLE_TYPE = 'BASE TABLE'
+
+ORDER BY p.COUNT_STAR ASC, t.TABLE_NAME;
+SELECT * FROM
+
+
+SELECT 'carrito' AS tabla,
+    COUNT(*) AS registros
+FROM carrito
+
+UNION ALL
+
+SELECT 'carrito_ingrediente',
+    COUNT(*)
+FROM carrito_ingrediente
+
+UNION ALL
+
+SELECT 'carrito_opcion',
+    COUNT(*)
+FROM carrito_opcion
+
+UNION ALL
+
+SELECT 'Preferencia',
+    COUNT(*)
+FROM Preferencia
+
+UNION ALL
+
+SELECT 'grupo_Preferencia',
+    COUNT(*)
+FROM grupo_Preferencia
+
+UNION ALL
+
+SELECT 'producto_grupo_Preferencia',
+    COUNT(*)
+FROM producto_grupo_Preferencia
+
+UNION ALL
+
+SELECT 'detalle_pedido_opcion',
+    COUNT(*)
+FROM detalle_pedido_opcion; 
+
+
+SELECT
+    TABLE_NAME AS tabla_hija,
+    COLUMN_NAME AS columna,
+    REFERENCED_TABLE_NAME AS tabla_padre,
+    CONSTRAINT_NAME AS restriccion
+
+FROM information_schema.KEY_COLUMN_USAGE
+
+WHERE TABLE_SCHEMA = DATABASE()
+
+    AND REFERENCED_TABLE_SCHEMA = DATABASE()
+
+    AND REFERENCED_TABLE_NAME IN (
+        'carrito',
+        'carrito_ingrediente',
+        'carrito_opcion',
+        'Preferencia',
+        'grupo_Preferencia',
+        'producto_grupo_Preferencia',
+        'detalle_pedido_opcion'
+    )
+
+ORDER BY tabla_padre, tabla_hija;
+
+
+SELECT
+    VIEW_NAME,
+    TABLE_NAME
+FROM information_schema.VIEW_TABLE_USAGE
+WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME IN (
+        'carrito',
+        'carrito_ingrediente',
+        'carrito_opcion',
+        'producto_grupo_Preferencia'
+    );
+
+
+show tables;

@@ -41,4 +41,4 @@ exports.completarPedido = (req, res) => cambiar(res, '/ordenes/cocina',
     () => SeguimientoModel.marcarListo(req.params.id), 'orden_lista');
 
 exports.entregarPedido = (req, res) => cambiar(res, '/ordenes/mesero',
-    () => SeguimientoModel.marcarEntregado(req.params.id), 'orden_entregada');
+    () => SeguimientoModel.marcarEntregado(req.params.id, req.user.id), 'orden_entregada');

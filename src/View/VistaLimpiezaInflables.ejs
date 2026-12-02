@@ -298,6 +298,10 @@
                                     class="form-select mb-2"
                                     required
                                 >
+                                
+                                <option value="" selected disabled>
+                                          Selecciona el resultado de la revisión
+                                </option>
 
                                     <option value="DISPONIBLE">
 
@@ -332,7 +336,7 @@
                                     class="form-label"
                                 >
 
-                                    Observaciones (opcional)
+                                    Observaciones 
 
                                 </label>
 
@@ -341,8 +345,12 @@
                                     name="observaciones"
                                     class="form-control mb-3"
                                     maxlength="2000"
-                                    placeholder="Ej. Se limpió y revisó la lona, sin daños."
                                 ></textarea>
+                                <small class="text-muted">
+                                        La observaciones son obligatorias cuando
+                                        el inflable requiere mantenimiento o se
+                                        encuentra fuera de servicio.
+                                </small>
 
 
                                 <button

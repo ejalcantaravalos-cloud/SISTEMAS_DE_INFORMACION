@@ -3,6 +3,8 @@
 const conexion = require('../Database/db');
 const db = conexion.promise();
 const TurnoCajaModel = require('./TurnoCajaModel');
+const Inventario = require('./InventarioEmpaquetadoModel');
+const Comprobante = require('./ComprobanteModel');
 
 function errorValidacion(mensaje, status = 400) {
     const error = new Error(mensaje);
@@ -18,17 +20,29 @@ function centavos(valor) {
     return Math.round(Number(valor) * 100);
 }
 
-// Productos PREPARADOS activos publicados en algún menú vigente.
-// No incluimos empaquetados: ese CRUD todavía está pendiente.
+// ============================================================
+// 1. CATÁLOGO DE CAJA: PREPARADOS Y EMPAQUETADOS
+// ============================================================
 async function listarProductosCaja() {
     const [productos] = await db.query(`
         SELECT p.id, p.nombre, p.descripcion, p.precio_base,
-                      p.precio_base AS precio, p.imagen_url,
-                      c.nombre AS categoria_nombre
+                      p.precio_base AS precio, p.imagen_url, p.favorito,
+                      p.disponible,
+                      c.nombre AS categoria_nombre, tp.codigo AS tipo_producto,
+                      CASE WHEN ii.activo = 1 AND um.codigo = 'pieza'
+                          AND pei.cantidad_unidad = 1
+                          THEN COALESCE(e.disponible, 0) ELSE 0 END AS piezas_disponibles
         FROM producto p
         JOIN tipo_producto tp ON tp.id = p.tipo_producto_id
         LEFT JOIN categoria c ON c.id = p.categoria_id
-        WHERE p.activo = 1 AND tp.codigo = 'PREPARADO'
+        LEFT JOIN producto_empaquetado_inventario pei ON pei.producto_id = p.id
+        LEFT JOIN item_inventario ii ON ii.id = pei.item_inventario_id
+        LEFT JOIN unidad_medida um ON um.id = ii.unidad_medida_id
+        LEFT JOIN (
+            SELECT item_inventario_id, SUM(FLOOR(GREATEST(disponible, 0))) AS disponible
+            FROM v_existencia_lote WHERE caducado = 0 GROUP BY item_inventario_id
+        ) e ON e.item_inventario_id = ii.id
+        WHERE p.activo = 1 AND tp.codigo IN ('PREPARADO', 'EMPAQUETADO')
             AND EXISTS (
                 SELECT 1 FROM menu_producto mp
                 JOIN menu m ON m.id = mp.menu_id
@@ -36,7 +50,7 @@ async function listarProductosCaja() {
                     AND (m.inicio_vigencia IS NULL OR m.inicio_vigencia <= NOW())
                     AND (m.fin_vigencia IS NULL OR m.fin_vigencia > NOW())
             )
-        ORDER BY c.nombre, p.nombre
+        ORDER BY p.favorito DESC, c.nombre, p.nombre
     `);
 
     if (!productos.length) return [];
@@ -177,11 +191,26 @@ function prepararPersonalizaciones(item, receta) {
 
 async function prepararLineas(conn, items) {
     const ids = [...new Set(items.map(item => item.id))];
+
+    // Bloquear el catálogo mientras se registra o edita la orden.
+    await conn.query(`
+        SELECT id FROM producto
+        WHERE id IN (?)
+        ORDER BY id
+        FOR UPDATE
+    `, [ids]);
+
     const [productos] = await conn.query(`
-        SELECT p.id, p.nombre, p.precio_base
+        SELECT p.id, p.nombre, p.precio_base, p.disponible,
+            tp.codigo AS tipo_producto,
+            pei.item_inventario_id AS item_id, pei.cantidad_unidad,
+            ii.activo AS item_activo, um.codigo AS unidad
         FROM producto p
         JOIN tipo_producto tp ON tp.id = p.tipo_producto_id
-        WHERE p.id IN (?) AND p.activo = 1 AND tp.codigo = 'PREPARADO'
+        LEFT JOIN producto_empaquetado_inventario pei ON pei.producto_id = p.id
+        LEFT JOIN item_inventario ii ON ii.id = pei.item_inventario_id
+        LEFT JOIN unidad_medida um ON um.id = ii.unidad_medida_id
+        WHERE p.id IN (?) AND p.activo = 1 AND tp.codigo IN ('PREPARADO', 'EMPAQUETADO')
             AND EXISTS (
                 SELECT 1 FROM menu_producto mp
                 JOIN menu m ON m.id = mp.menu_id
@@ -191,8 +220,18 @@ async function prepararLineas(conn, items) {
             )
     `, [ids]);
     if (productos.length !== ids.length) {
-        throw errorValidacion('Algún platillo ya no está disponible en el menú.');
+        throw errorValidacion('Algún producto ya no está disponible en el menú.');
     }
+    // Revisar disponibilidad aunque el cajero tenga el menú abierto desde antes.
+    const agotados = productos.filter(p =>
+        p.tipo_producto === 'PREPARADO' && Number(p.disponible) !== 1
+    );
+
+    if (agotados.length) {
+        const nombres = agotados.map(p => p.nombre).join(', ');
+        throw errorValidacion(`Platillos agotados: ${nombres}. Quita esos productos o actualiza el catálogo.`, 409);
+    }
+
     const mapaProductos = new Map(productos.map(p => [p.id, p]));
 
     const [recetas] = await conn.query(`
@@ -213,6 +252,17 @@ async function prepararLineas(conn, items) {
     const lineas = items.map(item => {
         const producto = mapaProductos.get(item.id);
         const receta = recetasPorId.get(item.id);
+        if (producto.tipo_producto === 'EMPAQUETADO') {
+            if (item.modificaciones.length || item.nota_cocina) {
+                throw errorValidacion('Los empaquetados no admiten personalizaciones.');
+            }
+            if (!producto.item_id || !Number(producto.item_activo) ||
+                    producto.unidad !== 'pieza' || Number(producto.cantidad_unidad) !== 1) {
+                throw errorValidacion(`Inventario no configurado para ${producto.nombre}.`, 409);
+            }
+            totalCentavos += item.cantidad * centavos(producto.precio_base);
+            return { item, producto, registros: [] };
+        }
         if (!receta.length) throw errorValidacion(`El platillo ${producto.nombre} no tiene receta.`);
         const { registros, extrasCentavos } = prepararPersonalizaciones(item, receta);
         const precioCentavos = centavos(producto.precio_base);
@@ -226,7 +276,14 @@ async function prepararLineas(conn, items) {
     return { lineas, totalCentavos };
 }
 
+// ============================================================
+// 2. REGISTRO DE DETALLES Y RESERVAS DE EMPAQUETADOS
+// ============================================================
+
 async function insertarLineas(conn, pedidoId, lineas) {
+    await Inventario.bloquearArticulos(conn, lineas
+        .filter(l => l.producto.tipo_producto === 'EMPAQUETADO')
+        .map(l => l.producto.item_id));
     // No agrupar por ID: dos hamburguesas del mismo tipo pueden tener cambios distintos.
     for (const linea of lineas) {
         const [detalle] = await conn.query(`
@@ -236,6 +293,10 @@ async function insertarLineas(conn, pedidoId, lineas) {
             VALUES (?, ?, ?, ?, ?, ?)
         `, [pedidoId, linea.producto.id, linea.producto.nombre,
                 linea.item.cantidad, linea.producto.precio_base, linea.item.nota_cocina]);
+
+        if (linea.producto.tipo_producto === 'EMPAQUETADO') {
+            await Inventario.reservar(conn, detalle.insertId, linea);
+        }
 
         for (const r of linea.registros) {
             await conn.query(`
@@ -255,6 +316,7 @@ async function crearOrden(usuarioId, datos) {
     const { items, tipo, referencia, nota, nombreCliente } = normalizarPedido(datos);
     const conn = await db.getConnection();
     try {
+        await conn.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         await conn.beginTransaction();
 
         const { lineas, totalCentavos } = await prepararLineas(conn, items);
@@ -284,8 +346,10 @@ async function crearOrden(usuarioId, datos) {
         const [pedido] = await conn.query(`
             INSERT INTO pedido (servicio_contratado_id, usuario_id, tipo_entrega,
                                                     nombre_referencia, nota, estado)
-            VALUES (?, ?, ?, ?, ?, 'Enviado')
-        `, [servicio.insertId, usuarioId, tipo, referencia, nota || null]);
+            VALUES (?, ?, ?, ?, ?, ?)
+        `, [servicio.insertId, usuarioId, tipo, referencia, nota || null,
+            lineas.some(l => l.producto.tipo_producto === 'PREPARADO')
+                ? 'Enviado' : 'Listo para entregar']);
 
         await insertarLineas(conn, pedido.insertId, lineas);
 
@@ -302,15 +366,26 @@ async function crearOrden(usuarioId, datos) {
     }
 }
 
-async function listarPedidos() {
+async function listarPedidos(fechas, activos = false) {
+    const filtro = activos ? "AND pe.estado IN ('Enviado', 'Orden tomada', 'Listo para entregar')"
+        : "AND pe.fecha_pedido >= ? AND pe.fecha_pedido < ?";
     const [pedidos] = await db.query(`
-        SELECT pe.*, u.nombre AS cajero_nombre,
-                      COALESCE(v.total, 0) AS total
+        SELECT pe.*, DATE_FORMAT(pe.fecha_pedido, '%Y-%m-%dT%H:%i:%sZ') AS fecha_pedido_utc,
+                      u.nombre AS cajero_nombre,
+                      COALESCE(v.total, 0) AS total,
+                      EXISTS(SELECT 1 FROM pago_aplicacion pa
+                          WHERE pa.servicio_contratado_id = pe.servicio_contratado_id) AS tiene_pago,
+                      EXISTS(SELECT 1 FROM detalle_pedido d WHERE d.pedido_id = pe.id)
+                      AND NOT EXISTS(SELECT 1 FROM detalle_pedido d
+                          JOIN producto pr ON pr.id = d.producto_id
+                          JOIN tipo_producto tp ON tp.id = pr.tipo_producto_id
+                          WHERE d.pedido_id = pe.id AND tp.codigo <> 'EMPAQUETADO') AS solo_empaquetados
         FROM pedido pe
         JOIN usuarios u ON u.id = pe.usuario_id
         LEFT JOIN v_total_pedido v ON v.pedido_id = pe.id
-        ORDER BY pe.id DESC
-    `);
+        WHERE pe.reservacion_id IS NULL ${filtro}
+        ORDER BY pe.fecha_pedido DESC, pe.id DESC
+    `, activos ? [] : [fechas.inicio, fechas.fin]);
     if (!pedidos.length) return [];
 
     const [detalles] = await db.query(`
@@ -361,6 +436,7 @@ async function listarPedidosPendientesPago(usuarioId) {
             GROUP BY servicio_contratado_id
         ) pa ON pa.servicio_contratado_id = sc.id
         WHERE pe.usuario_id = ?
+            AND pe.reservacion_id IS NULL
             AND pe.estado <> 'Cancelado'
             AND ROUND(COALESCE(v.total, 0), 2) > COALESCE(pa.total_pagado, 0)
         ORDER BY pe.fecha_pedido ASC, pe.id ASC
@@ -369,7 +445,7 @@ async function listarPedidosPendientesPago(usuarioId) {
     return pedidos;
 }
 
-async function obtenerOrdenParaCobro(id, usuarioId) {
+async function obtenerOrdenParaCobro(id, usuarioId, soloConsulta = false) {
     if (!idValido(id) || !idValido(usuarioId)) {
         throw errorValidacion('Pedido o usuario inválido.');
     }
@@ -387,7 +463,7 @@ async function obtenerOrdenParaCobro(id, usuarioId) {
             SELECT servicio_contratado_id, SUM(importe) AS total_pagado
             FROM pago_aplicacion GROUP BY servicio_contratado_id
         ) pa ON pa.servicio_contratado_id = sc.id
-        WHERE pe.id = ? AND pe.usuario_id = ?
+        WHERE pe.id = ? AND pe.usuario_id = ? AND pe.reservacion_id IS NULL
     `, [id, usuarioId]);
     if (!filas.length) throw errorValidacion('Pedido no encontrado para este cajero.', 404);
 
@@ -422,18 +498,10 @@ async function obtenerOrdenParaCobro(id, usuarioId) {
             FROM detalle_pedido_ingrediente
             WHERE detalle_pedido_id IN (?) ORDER BY id
         `, [ids]);
-        const [opciones] = await db.query(`
-            SELECT detalle_pedido_id, nombre_opcion_historico AS nombre,
-                          ajuste_precio_unitario AS ajuste
-            FROM detalle_pedido_opcion
-            WHERE detalle_pedido_id IN (?) ORDER BY id
-        `, [ids]);
         const porId = new Map(productos.map(p => [p.id, p]));
         for (const p of productos) {
             p.modificaciones = [];
-            p.opciones = [];
             p.extras_unitarios = 0;
-            p.opciones_unitarias = 0;
         }
         for (const ing of ingredientes) {
             const p = porId.get(ing.detalle_pedido_id);
@@ -443,27 +511,26 @@ async function obtenerOrdenParaCobro(id, usuarioId) {
                 p.extras_unitarios += Number(ing.porciones) * Number(ing.precio_extra_unitario);
             }
         }
-        for (const opc of opciones) {
-            const p = porId.get(opc.detalle_pedido_id);
-            if (!p) continue;
-            p.opciones.push(opc);
-            p.opciones_unitarias += Number(opc.ajuste);
-        }
         for (const p of productos) {
-            p.subtotal = (centavos(p.precio) + centavos(p.extras_unitarios) +
-                centavos(p.opciones_unitarias)) * Number(p.cantidad) / 100;
+            p.subtotal = (centavos(p.precio) + centavos(p.extras_unitarios))
+                * Number(p.cantidad) / 100;
         }
     }
 
     const [pagos] = await db.query(`
         SELECT pg.id, pg.fecha, pa.importe, mp.nombre AS metodo,
-                      pg.referencia
+                      pg.referencia, u.nombre AS cajero
         FROM pago_aplicacion pa
         JOIN pago pg ON pg.id = pa.pago_id
         JOIN metodo_pago mp ON mp.id = pg.metodo_pago_id
+        JOIN usuarios u ON u.id = pg.usuario_id
         WHERE pa.servicio_contratado_id = ?
         ORDER BY pg.fecha DESC, pg.id DESC
     `, [orden.servicio_id]);
+
+    if (soloConsulta) {
+        return { orden, productos, pagos };
+    }
 
     const [metodosPago] = await db.query(`
         SELECT id, codigo, nombre FROM metodo_pago ORDER BY id
@@ -512,17 +579,30 @@ async function comprobarEditable(conn, pedidoId, usuarioId, bloquear = false) {
     if (Number(operacion.servicios) !== 1) {
         throw errorValidacion('Esta orden pertenece a una operación con otros servicios.', 409);
     }
-    // El carrito actual no administra reservas ni opciones históricas; no perderlas.
+    // Una compra con pagos no se modifica desde el editor.
+    const [[pagoRegistrado]] = await conn.query(`
+        SELECT EXISTS (
+            SELECT 1 FROM pago_aplicacion WHERE servicio_contratado_id = ?
+        ) AS pagado
+    `, [orden.servicio_contratado_id]);
+
+    if (pagoRegistrado.pagado) {
+        throw errorValidacion('La orden tiene pagos registrados y no se puede editar.', 409);
+    }
+
+    // Solo se permite reemplazar reservas pendientes de empaquetados;
+    // no se modifican movimientos de inventario.
     const [[protegido]] = await conn.query(`
         SELECT EXISTS(SELECT 1 FROM detalle_pedido d
-            JOIN reserva_inventario r ON r.detalle_pedido_id = d.id WHERE d.pedido_id = ?) AS reservas,
+            JOIN reserva_inventario r ON r.detalle_pedido_id = d.id
+            JOIN producto pr ON pr.id = d.producto_id
+            JOIN tipo_producto tp ON tp.id = pr.tipo_producto_id
+            WHERE d.pedido_id = ? AND (tp.codigo <> 'EMPAQUETADO' OR r.estado <> 'RESERVADA')) AS reservas,
             EXISTS(SELECT 1 FROM detalle_pedido d
-            JOIN movimiento_inventario m ON m.detalle_pedido_id = d.id WHERE d.pedido_id = ?) AS movimientos,
-            EXISTS(SELECT 1 FROM detalle_pedido d
-            JOIN detalle_pedido_opcion o ON o.detalle_pedido_id = d.id WHERE d.pedido_id = ?) AS opciones
-    `, [pedidoId, pedidoId, pedidoId]);
-    if (protegido.reservas || protegido.movimientos || protegido.opciones) {
-        throw errorValidacion('La orden contiene inventario u opciones que este editor no puede modificar.', 409);
+            JOIN movimiento_inventario m ON m.detalle_pedido_id = d.id WHERE d.pedido_id = ?) AS movimientos
+    `, [pedidoId, pedidoId]);
+    if (protegido.reservas || protegido.movimientos) {
+        throw errorValidacion('La orden contiene movimientos o reservas que este editor no puede modificar.', 409);
     }
     return orden;
 }
@@ -545,7 +625,7 @@ async function obtenerOrdenParaEditar(pedidoId, usuarioId, catalogo) {
         `, [detalles.map(d => d.id)]) : [[]];
         const items = detalles.map(d => {
             const producto = catalogo.find(p => Number(p.id) === Number(d.producto_id));
-            if (!producto || !producto.ingredientes.length) {
+            if (!producto || (producto.tipo_producto === 'PREPARADO' && !producto.ingredientes.length)) {
                 throw errorValidacion('Un platillo ya no está disponible; no se puede cargar la orden completa.', 409);
             }
             const modificaciones = cambios.filter(c => c.detalle_pedido_id === d.id).map(c => {
@@ -611,10 +691,27 @@ async function modificarOrden(pedidoId, usuarioId, datos) {
         }
         await conn.query('UPDATE operacion SET cliente_id = ?, observaciones = ? WHERE id = ?',
             [clienteId, nota || null, orden.operacion_id]);
+        // Bloquear los artículos anteriores y nuevos antes de reemplazar reservas.
+        const [anteriores] = await conn.query(`
+            SELECT DISTINCT l.item_inventario_id
+            FROM reserva_inventario r
+            JOIN lote_inventario l ON l.id = r.lote_inventario_id
+            JOIN detalle_pedido d ON d.id = r.detalle_pedido_id
+            WHERE d.pedido_id = ?
+        `, [pedidoId]);
+        await Inventario.bloquearArticulos(conn, [
+            ...anteriores.map(r => r.item_inventario_id),
+            ...lineas.filter(l => l.producto.tipo_producto === 'EMPAQUETADO')
+                .map(l => l.producto.item_id)
+        ]);
+        // Las reservas de los detalles eliminados se eliminan por CASCADE.
+        // Si falla la nueva asignación, rollback restaura la orden original.
         await conn.query('DELETE FROM detalle_pedido WHERE pedido_id = ?', [pedidoId]);
         await insertarLineas(conn, pedidoId, lineas);
         await conn.query(`UPDATE pedido SET tipo_entrega = ?, nombre_referencia = ?, nota = ?,
-            version = version + 1 WHERE id = ?`, [tipo, referencia, nota || null, pedidoId]);
+            estado = ?, version = version + 1 WHERE id = ?`, [tipo, referencia, nota || null,
+            lineas.some(l => l.producto.tipo_producto === 'PREPARADO')
+                ? 'Enviado' : 'Listo para entregar', pedidoId]);
         await conn.commit();
         return { id: Number(pedidoId), total: (totalCentavos / 100).toFixed(2) };
     } catch (error) {
@@ -643,7 +740,7 @@ async function registrarPagoCompleto(pedidoId, usuarioId, metodoId, referencia, 
             SELECT pe.id, pe.estado, pe.version, sc.id AS servicio_id, sc.operacion_id
             FROM pedido pe
             JOIN servicio_contratado sc ON sc.id = pe.servicio_contratado_id
-            WHERE pe.id = ? AND pe.usuario_id = ?
+            WHERE pe.id = ? AND pe.usuario_id = ? AND pe.reservacion_id IS NULL
             FOR UPDATE
         `, [pedidoId, usuarioId]);
         if (!filas.length) throw errorValidacion('Pedido no encontrado para este cajero.', 404);
@@ -696,6 +793,9 @@ async function registrarPagoCompleto(pedidoId, usuarioId, metodoId, referencia, 
                 (pago_id, servicio_contratado_id, concepto_pago_id, importe)
             VALUES (?, ?, ?, ?)
         `, [pago.insertId, orden.servicio_id, conceptos[0].id, importe]);
+        // Guardar el ticket junto con el pago.
+        await Comprobante.emitir(conn, pedidoId);
+
         await conn.commit();
         return pago.insertId;
     } catch (error) {
@@ -708,7 +808,7 @@ async function registrarPagoCompleto(pedidoId, usuarioId, metodoId, referencia, 
 
 // Cancelar se gestiona exclusivamente en CancelacionesModel.
 // La autorización por rol se realiza desde las rutas/middlewares.
-async function actualizarEstado(id, nuevoEstado, version) {
+async function actualizarEstado(id, nuevoEstado, version, usuarioId) {
     if (!idValido(id)) throw errorValidacion('Pedido inválido.');
     const transiciones = {
         Enviado: ['Orden tomada'],
@@ -717,14 +817,18 @@ async function actualizarEstado(id, nuevoEstado, version) {
     };
     const conn = await db.getConnection();
     try {
+        await conn.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
         await conn.beginTransaction();
-        const [filas] = await conn.query('SELECT estado, version FROM pedido WHERE id = ? FOR UPDATE', [id]);
+        const [filas] = await conn.query('SELECT estado, version FROM pedido WHERE id = ? AND reservacion_id IS NULL FOR UPDATE', [id]);
         if (!filas.length) throw errorValidacion('Pedido no encontrado.', 404);
         if (!(transiciones[filas[0].estado] || []).includes(nuevoEstado)) {
             throw errorValidacion('Transición de estado no permitida.', 409);
         }
         if (nuevoEstado === 'Orden tomada' && (!idValido(version) || Number(version) !== Number(filas[0].version))) {
             throw errorValidacion('La comanda cambió. Actualiza cocina y revisa los platillos antes de tomarla.', 409);
+        }
+        if (nuevoEstado === 'Entregado') {
+            await Inventario.consumir(conn, id, usuarioId);
         }
         await conn.query(`
             UPDATE pedido SET estado = ?,

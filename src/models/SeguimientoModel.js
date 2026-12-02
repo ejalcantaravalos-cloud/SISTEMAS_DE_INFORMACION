@@ -35,10 +35,10 @@ async function consultarDetalle(conn, estadosActivos, estadoFinalizado) {
         JOIN operacion op ON op.id = sc.operacion_id
         LEFT JOIN clientes cli ON cli.id = op.cliente_id
         JOIN usuarios u ON u.id = p.usuario_id
-        WHERE p.estado IN (?) OR (
+        WHERE p.reservacion_id IS NULL AND (p.estado IN (?) OR (
             p.estado = ?
             AND COALESCE(p.fecha_entrega, p.fecha_pedido) >= CURDATE()
-        )
+        ))
         ORDER BY CASE WHEN p.estado IN (?) THEN 0 ELSE 1 END,
                           p.fecha_pedido ASC, p.id ASC
         LIMIT 150
@@ -49,8 +49,10 @@ async function consultarDetalle(conn, estadosActivos, estadoFinalizado) {
     const ids = pedidos.map(pedido => pedido.id);
     const [detalles] = await conn.query(`
         SELECT d.id, d.pedido_id, d.nombre_producto_historico AS nombre,
-                      d.cantidad, d.nota_cocina
+                      d.cantidad, d.nota_cocina, tp.codigo AS tipo_producto
         FROM detalle_pedido d
+        JOIN producto pr ON pr.id = d.producto_id
+        JOIN tipo_producto tp ON tp.id = pr.tipo_producto_id
         WHERE d.pedido_id IN (?)
         ORDER BY d.id
     `, [ids]);
@@ -67,23 +69,11 @@ async function consultarDetalle(conn, estadosActivos, estadoFinalizado) {
             `, [detalles.map(d => d.id)])
         : [[]];
 
-    const [opciones] = detalles.length
-        ? await conn.query(`
-                SELECT detalle_pedido_id, nombre_opcion_historico AS nombre
-                FROM detalle_pedido_opcion
-                WHERE detalle_pedido_id IN (?)
-                ORDER BY id
-            `, [detalles.map(d => d.id)])
-        : [[]];
-
     const detallesPorId = new Map(detalles.map(d => [
-        d.id, { ...d, modificaciones: [], opciones: [] }
+        d.id, { ...d, modificaciones: [] }
     ]));
     for (const mod of modificaciones) {
         detallesPorId.get(mod.detalle_pedido_id)?.modificaciones.push(mod);
-    }
-    for (const opcion of opciones) {
-        detallesPorId.get(opcion.detalle_pedido_id)?.opciones.push(opcion);
     }
 
     const porPedido = new Map(pedidos.map(p => [p.id, { ...p, detalles: [] }]));
@@ -107,7 +97,11 @@ async function consultarDetalle(conn, estadosActivos, estadoFinalizado) {
 }
 
 async function listarCocina() {
-    return consultar(['Enviado', 'Orden tomada'], 'Listo para entregar');
+    const pedidos = await consultar(['Enviado', 'Orden tomada'], 'Listo para entregar');
+    return pedidos.map(p => ({
+        ...p,
+        detalles: p.detalles.filter(d => d.tipo_producto === 'PREPARADO')
+    })).filter(p => p.detalles.length > 0);
 }
 
 async function listarMesero() {
@@ -124,8 +118,8 @@ async function marcarListo(pedidoId) {
     return OrdenModel.actualizarEstado(pedidoId, 'Listo para entregar');
 }
 
-async function marcarEntregado(pedidoId) {
-    return OrdenModel.actualizarEstado(pedidoId, 'Entregado');
+async function marcarEntregado(pedidoId, usuarioId) {
+    return OrdenModel.actualizarEstado(pedidoId, 'Entregado', undefined, usuarioId);
 }
 
 module.exports = { listarCocina, listarMesero, tomarPedido, marcarListo, marcarEntregado };

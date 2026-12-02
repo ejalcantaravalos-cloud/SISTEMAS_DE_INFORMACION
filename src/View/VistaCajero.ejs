@@ -53,28 +53,16 @@
         }
     </style>
     <link rel="stylesheet" href="/css/Avisos.css">
+    <link rel="stylesheet" href="/css/RestaurantePanel.css">
 </head>
 <body>
-    <nav class="barra-caja py-3 mb-4">
-        <div class="container-fluid px-4 d-flex align-items-center justify-content-between gap-3 flex-wrap">
-            <strong><i class="bi bi-bag-check me-2"></i>ZABAVA · Caja restaurante</strong>
-            <div class="d-flex gap-3 align-items-center small flex-wrap">
-                <span><i class="bi bi-person-circle me-1"></i><%= user ? user.email : '' %></span>
-                <a href="/rentas">Mi caja y rentas</a>
-                <a href="/ordenes/pedidos">Ver pedidos</a>
-                <a href="/ordenes/pedidos/pendientes-pago" class="btn btn-sm btn-warning text-dark fw-semibold">
-                    <i class="bi bi-cash-coin me-1"></i> Pendientes de pago
-                </a>
-                <a href="/logout">Cerrar sesión</a>
-            </div>
-        </div>
-    </nav>
+    <%- include('partials/RestauranteNav', { paginaRestaurante: 'caja', modoRestaurante: 'caja' }) %>
 
     <main class="container-fluid px-4 pb-5">
         <div class="mb-4">
             <h1 class="h3 fw-bold mb-1"><%= edicion ? `Editar orden #${edicion.id}` : 'Toma de órdenes' %></h1>
             <% if (edicion) { %><p class="text-warning-emphasis">Solo se puede guardar mientras siga enviada. Los precios se validan con el menú vigente.</p><a href="/ordenes/pedidos" class="btn btn-outline-secondary btn-sm mb-2">Salir sin guardar</a><% } %>
-            <p class="texto-suave mb-0">Selecciona un platillo y personalízalo con casillas y porciones extras.</p>
+            <p class="texto-suave mb-0">Personaliza los platillos o agrega directamente los productos empaquetados.</p>
         </div>
 
 
@@ -83,16 +71,23 @@
             <section class="col-lg-8" aria-labelledby="tituloMenu">
                 <div class="panel-caja p-3 p-md-4">
                     <div class="d-flex justify-content-between align-items-center gap-3 flex-wrap mb-3">
-                        <h2 id="tituloMenu" class="h5 fw-bold mb-0">Platillos disponibles</h2>
+                        <h2 id="tituloMenu" class="h5 fw-bold mb-0">Productos disponibles</h2>
                         <div class="input-group" style="max-width: 320px;">
                             <span class="input-group-text"><i class="bi bi-search"></i></span>
-                            <input type="search" id="buscarPlatillo" class="form-control" placeholder="Buscar platillo o categoría" aria-label="Buscar platillo">
+                            <input type="search" id="buscarPlatillo" class="form-control" placeholder="Buscar producto o categoría" aria-label="Buscar producto">
                         </div>
+                    </div>
+                    <!-- FILTROS RÁPIDOS DEL CATÁLOGO -->
+                    <div class="d-flex flex-wrap gap-2 mb-3" id="filtrosProductos">
+                        <button type="button" class="btn btn-morado btn-sm" data-filtro="TODOS">Todos</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-filtro="FAVORITOS">★ Favoritos</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-filtro="PREPARADO">Platillos</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-filtro="EMPAQUETADO">Empaquetados</button>
                     </div>
                     <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 g-3" id="catalogoPlatillos">
                         <% if (productos && productos.length) { %>
                             <% productos.forEach(p => { %>
-                                <div class="col producto-columna" data-busqueda="<%= (p.nombre + ' ' + (p.categoria_nombre || '')).toLowerCase() %>">
+                                <div class="col producto-columna" data-tipo="<%= p.tipo_producto %>" data-favorito="<%= Number(p.favorito) %>" data-busqueda="<%= (p.nombre + ' ' + (p.categoria_nombre || '')).toLowerCase() %>">
                                     <article class="tarjeta-platillo">
                                         <% if (p.imagen_url) { %>
                                             <img src="<%= p.imagen_url %>" alt="Fotografía de <%= p.nombre %>" class="foto-platillo" loading="lazy">
@@ -108,7 +103,19 @@
                                             <% if (p.descripcion) { %><p class="small texto-suave mb-2"><%= p.descripcion %></p><% } %>
                                             <div class="mt-auto">
                                                 <p class="fw-bold fs-5 text-success mb-2">$<%= Number(p.precio_base).toFixed(2) %></p>
-                                                <% if (p.ingredientes && p.ingredientes.length) { %>
+                                                <% if (p.tipo_producto === 'EMPAQUETADO') { %>
+                                                    <p class="small text-secondary mb-2 stock-empaquetado">
+                                                        Entrega directa · <%= Number(p.piezas_disponibles) %> disponibles al cargar
+                                                    </p>
+                                                    <button class="btn btn-morado w-100 btn-agregar" type="button" data-producto="<%= JSON.stringify(p) %>" <%= !edicion && Number(p.piezas_disponibles) < 1 ? 'disabled' : '' %>>
+                                                        <i class="bi bi-box-seam me-1"></i> Agregar pieza
+                                                    </button>
+                                                <% } else if (Number(p.disponible) !== 1) { %>
+                                                    <p class="small text-danger fw-semibold mb-2">Agotado temporalmente</p>
+                                                    <button class="btn btn-outline-secondary w-100 btn-agregar" type="button" data-producto="<%= JSON.stringify(p) %>" disabled>
+                                                        No disponible
+                                                    </button>
+                                                <% } else if (p.ingredientes && p.ingredientes.length) { %>
                                                     <button class="btn btn-morado w-100 btn-agregar" type="button" data-producto="<%= JSON.stringify(p) %>">
                                                         <i class="bi bi-plus-lg me-1"></i> Elegir y personalizar
                                                     </button>
@@ -121,10 +128,10 @@
                                 </div>
                             <% }) %>
                         <% } else { %>
-                            <div class="col-12"><div class="alert alert-info mb-0">No hay platillos preparados disponibles en un menú activo. Revisa su receta y publicación.</div></div>
+                            <div class="col-12"><div class="alert alert-info mb-0">No hay productos publicados en un menú activo.</div></div>
                         <% } %>
                     </div>
-                    <div id="sinCoincidencias" class="text-center texto-suave d-none py-4">No se encontraron platillos con ese nombre.</div>
+                    <div id="sinCoincidencias" class="text-center texto-suave d-none py-4">No se encontraron productos con esos filtros.</div>
                 </div>
             </section>
 
@@ -142,7 +149,7 @@
                         </div>
                         <div class="row g-2 mb-3">
                             <div class="col-5" id="campoMesa">
-                                <label for="numeroMesa" class="form-label fw-semibold small">Número de mesa</label>
+                                <label for="numeroMesa" class="form-label fw-semibold small">Identificador de mesa</label>
                                 <input class="form-control" type="number" min="1" step="1" id="numeroMesa" name="numero_mesa" required placeholder="Ej. 4">
                             </div>
                             <div class="col" id="contenedorCliente">
@@ -150,9 +157,9 @@
                                 <input class="form-control" type="text" maxlength="100" id="nombreCliente" name="nombre_cliente" placeholder="Ej. Ana">
                             </div>
                         </div>
-                        <h3 class="h6 fw-semibold mb-2">Platillos seleccionados</h3>
+                        <h3 class="h6 fw-semibold mb-2">Productos seleccionados</h3>
                         <div id="listaProductos" class="border rounded-3 px-3 mb-3" aria-live="polite">
-                            <p class="texto-suave small text-center my-4" id="mensajeVacio">Aún no has agregado platillos.</p>
+                            <p class="texto-suave small text-center my-4" id="mensajeVacio">Aún no has agregado productos.</p>
                         </div>
                         <input type="hidden" id="inputDetalles" name="detalles">
                         <div class="mb-3">

@@ -193,7 +193,7 @@ static async cambiarActivo(req, res) {
                 inflable => Number(inflable.activo) === 1
             );
 
-            return res.render('inflablesPublico', {
+            return res.render('InflablesPublico', {
                 user: req.user,
                 inflables
             });
@@ -201,7 +201,7 @@ static async cambiarActivo(req, res) {
         } catch (error) {
             console.error('Error al cargar catálogo:', error);
 
-            return res.status(500).render('inflablesPublico', {
+            return res.status(500).render('InflablesPublico', {
                 user: req.user,
                 inflables: []
             });

@@ -1,0 +1,119 @@
+<%
+    const tituloPendientes = {
+        cocina: 'Reposiciones por preparar',
+        mesero: 'Reposiciones listas para entregar',
+        supervision: 'Incidencias por atender'
+    }[panelIncidencias];
+%>
+
+<section class="mb-4 no-imprimir" aria-labelledby="tituloPendientesIncidencias">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <h2 id="tituloPendientesIncidencias" class="h5 fw-bold mb-0">
+            <%= tituloPendientes %>
+        </h2>
+        <a href="/ordenes/incidencias" class="btn btn-outline-secondary btn-sm">
+            Ver bandeja
+        </a>
+    </div>
+
+    <p id="estadoPendientesIncidencias" class="small text-muted mb-2" role="status">
+        Consultando incidencias…
+    </p>
+    <div id="tarjetasPendientesIncidencias" class="row g-2"></div>
+</section>
+
+<script>
+    (() => {
+        const panel = '<%= panelIncidencias %>';
+        const estado = document.getElementById('estadoPendientesIncidencias');
+        const tarjetas = document.getElementById('tarjetasPendientesIncidencias');
+        const ruta = '/ordenes/incidencias';
+        let consultando = false;
+        let ultimaRespuesta = null;
+
+        function crear(tag, clase, texto) {
+            const elemento = document.createElement(tag);
+            elemento.className = clase;
+            elemento.textContent = texto;
+            return elemento;
+        }
+
+        function pintar(pendientes) {
+            tarjetas.replaceChildren();
+
+            for (const i of pendientes) {
+                const id = Number(i.pedido_id);
+                if (!Number.isSafeInteger(id) || id <= 0) continue;
+
+                const columna = crear('div', 'col-md-6 col-xl-4', '');
+                const tarjeta = crear('article', 'alert alert-warning mb-0 h-100', '');
+                const etiqueta = !i.resolucion
+                    ? 'Queja pendiente de resolución'
+                    : i.estado === 'EN_ATENCION'
+                        ? 'Lista para entregar'
+                        : 'Reposición por preparar';
+
+                tarjeta.append(
+                    crear('strong', 'd-block', `Pedido #${id} · Incidencia #${i.incidencia_id}`),
+                    crear('div', 'small mb-1', i.nombre_referencia || i.tipo_entrega),
+                    crear('div', 'fw-semibold', `${i.cantidad_afectada} × ${i.nombre}`),
+                    crear('div', 'small mb-2', etiqueta)
+                );
+
+                const enlace = crear('a', 'btn btn-sm btn-outline-dark', 'Consultar incidencia');
+                enlace.href = `${ruta}/${id}`;
+                tarjeta.append(enlace);
+                columna.append(tarjeta);
+                tarjetas.append(columna);
+            }
+        }
+
+        // Actualizar las tarjetas sin recargar las comandas.
+        async function actualizar() {
+            if (consultando) return;
+            consultando = true;
+
+            try {
+                const respuesta = await fetch(`${ruta}/pendientes/${panel}`, {
+                    cache: 'no-store',
+                    headers: { Accept: 'application/json' }
+                });
+
+                if (!respuesta.ok || respuesta.redirected) {
+                    throw new Error('No se pudo consultar.');
+                }
+
+                const datos = await respuesta.json();
+                if (!Array.isArray(datos.pendientes)) throw new Error('Respuesta inválida.');
+
+                const firma = JSON.stringify(datos.pendientes);
+                if (firma !== ultimaRespuesta) {
+                    pintar(datos.pendientes);
+                    ultimaRespuesta = firma;
+                }
+
+                const contador = document.getElementById('contadorIncidenciasNav');
+                if (contador) {
+                    contador.hidden = datos.pendientes.length === 0;
+                    contador.textContent = datos.pendientes.length;
+                    contador.setAttribute('aria-label', `${datos.pendientes.length} incidencias pendientes`);
+                }
+                estado.textContent = datos.pendientes.length
+                    ? `${datos.pendientes.length} pendiente(s).`
+                    : 'No hay incidencias pendientes para este panel.';
+            } catch (error) {
+                const contador = document.getElementById('contadorIncidenciasNav');
+                if (contador) { contador.hidden = false; contador.textContent = '!'; contador.setAttribute('aria-label', 'No se pudo consultar incidencias'); }
+                estado.textContent = 'No se pudo actualizar. Consulta la bandeja o vuelve a iniciar sesión.';
+            } finally {
+                consultando = false;
+            }
+        }
+
+        actualizar();
+        setInterval(actualizar, 15000);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) actualizar();
+        });
+    })();
+</script>

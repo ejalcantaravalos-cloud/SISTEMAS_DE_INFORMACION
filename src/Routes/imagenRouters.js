@@ -3,6 +3,10 @@ const multer = require('multer');
 const router = express.Router();
 
 const ImagenController = require('../Controllers/ImagenController');
+const authController = require('../Controllers/AuthController');
+
+// Las consultas son públicas; las modificaciones requieren Administrador.
+const soloAdministrador = authController.hasRole('Administrador');
 
 // Configurar Multer para recibir imágenes
 const upload = multer({
@@ -34,13 +38,13 @@ router.get('/', ImagenController.getAll);
 router.get('/buscar', ImagenController.getByTitle);
 
 // Crear imagen
-router.post('/', upload.single('imagen'), ImagenController.create);
+router.post('/', soloAdministrador, upload.single('imagen'), ImagenController.create);
 
 // Actualizar imagen
-router.put('/:id', upload.single('imagen'), ImagenController.update);
+router.put('/:id', soloAdministrador, upload.single('imagen'), ImagenController.update);
 
 // Eliminar imagen
-router.delete('/:id', ImagenController.eliminar);
+router.delete('/:id', soloAdministrador, ImagenController.eliminar);
 
 // Manejar errores de subida
 router.use((error, req, res, next) => {

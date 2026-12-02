@@ -4,8 +4,8 @@ const router = express.Router();
 const authController = require('../Controllers/AuthController');
 const MenuAdminController = require('../Controllers/MenuAdminController');
 
-// Este router se monta bajo /admin/menu/menus.
-router.use(authController.hasRole('Administrador'));
+
+router.use( authController.hasRole(['Administrador', 'Jefe de cocina']));
 router.get('/', MenuAdminController.listar);
 router.post('/crear', MenuAdminController.crear);
 router.post('/editar/:id', MenuAdminController.editar);

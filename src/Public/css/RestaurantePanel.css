@@ -1,0 +1,109 @@
+/* Barra del restaurante */
+.zb-nav {
+    background: #302440;
+    color: #fff;
+    border-bottom: 1px solid #534267;
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+}
+.zb-nav-interior {
+    max-width: 1800px;
+    margin: auto;
+    padding: .75rem clamp(.8rem, 2vw, 2rem);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .7rem 1.3rem;
+}
+.zb-marca {
+    color: white;
+    display: flex;
+    align-items: center;
+    gap: .65rem;
+    text-decoration: none;
+    line-height: 1.2;
+}
+.zb-marca:hover { color: white; }
+.zb-marca img { object-fit: contain; border-radius: 9px; background: #fff; }
+.zb-marca small { display: block; color: #d9cbe9; font-size: .75rem; }
+.zb-nav-enlaces { display: flex; align-items: center; flex: 1; gap: .45rem; flex-wrap: wrap; }
+.zb-link {
+    --btn-color: #e0d3f2;
+    --btn-hover-color: #c5dc85;
+    color: var(--btn-color);
+    border: 1px solid transparent;
+    padding: .5rem .7rem;
+    border-radius: .55rem;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    font-size: .88rem;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: transform .18s ease, box-shadow .18s ease, color .18s ease, border-color .18s ease;
+}
+.zb-link:hover, .zb-link:focus-visible {
+    box-shadow: 0 .25em .25em -.1em var(--btn-hover-color);
+    transform: translateY(-.15em);
+    border-color: var(--btn-hover-color);
+    color: var(--btn-hover-color);
+}
+.zb-activo { background: #69508a; color: white; border-color: #a18abf; }
+.zb-salir { margin-left: auto; --btn-color: #ffe0a0; }
+.zb-contador { border-radius: 999px; padding: .15rem .45rem; color: #513800; background: #ffdf83; font-size: .78rem; }
+.zb-contador[hidden] { display: none; }
+.zb-mas { position: relative; }
+.zb-mas summary { cursor: pointer; list-style: none; }
+.zb-mas summary::-webkit-details-marker { display: none; }
+.zb-submenu {
+    position: absolute; top: calc(100% + .4rem); right: 0; min-width: 185px;
+    background: #302440; border: 1px solid #6a547f; padding: .45rem;
+    border-radius: .6rem; box-shadow: 0 8px 24px #251d3a40;
+}
+.zb-submenu a { display: block; padding: .6rem; color: #fff; text-decoration: none; border-radius: .35rem; }
+.zb-submenu a:hover, .zb-submenu a:focus-visible { background: #69508a; }
+
+/* Comandas y eventos */
+.zb-tablero { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+.zb-columna { min-width: 0; border: 1px solid #e3deed; background: #fff; border-radius: 1rem; padding: clamp(.8rem, 1.4vw, 1.3rem); }
+.zb-columna-titulo { display: flex; align-items: center; gap: .6rem; margin-bottom: .9rem; padding: .8rem; border-radius: .65rem; background: #efe9f8; color: #4d326d; }
+.zb-columna-eventos .zb-columna-titulo { background: #e5edf9; color: #305780; }
+.zb-columna-titulo h2 { font-size: 1.05rem; font-weight: 750; margin: 0; }
+.zb-columna-eventos { scroll-margin-top: 8rem; }
+.zb-columna .row { --bs-gutter-x: .75rem; }
+.zb-columna .comanda, .zb-columna .entrega { min-width: 0; }
+.zb-columna .estadistica { padding: .75rem; }
+.zb-columna .estadistica .numero { font-size: 1.65rem; }
+.zb-evento { padding: 1rem; background: white; border: 1px solid #dfe4ef; border-left: 4px solid #718bb8; border-radius: .8rem; margin-bottom: .75rem; overflow-wrap: anywhere; }
+.zb-evento-pendiente { border-left-color: #cb902c; background: #fffcf3; }
+.zb-evento h3 { font-size: 1.03rem; }
+.zb-evento-lista { list-style: none; padding: 0; margin: 0 0 .75rem; }
+.zb-evento-lista li { display: flex; justify-content: space-between; gap: .6rem; padding: .35rem 0; border-bottom: 1px dashed #e4e0e9; }
+.zb-evento-lista li:last-child { border: 0; }
+.zb-accion { --btn-color: #684391; --btn-hover-color: #507929; border: 1px solid var(--btn-color); color: var(--btn-color); background: white; border-radius: .6rem; font-weight: 650; padding: .55rem .8rem; transition: transform .18s, box-shadow .18s, color .18s, border-color .18s; }
+.zb-accion:hover, .zb-accion:focus-visible { box-shadow: 0 .25em .25em -.1em var(--btn-hover-color); transform: translateY(-.15em); color: var(--btn-hover-color); border-color: var(--btn-hover-color); }
+.zb-accion:disabled { opacity: .6; transform: none; }
+.zb-estado { font-size: .82rem; color: #686179; }
+.zb-jefe { max-width: 1550px; }
+@media (max-width: 1050px) {
+    .zb-tablero { grid-template-columns: minmax(0, 1fr); }
+    .zb-columna-eventos { scroll-margin-top: 10rem; }
+}
+@media (max-width: 650px) {
+    .zb-nav { position: static; }
+    .zb-nav-enlaces { flex-basis: 100%; order: 3; }
+    .zb-link { font-size: .8rem; padding: .45rem .5rem; }
+    .zb-submenu { right: auto; left: 0; }
+    .zb-columna-eventos { scroll-margin-top: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .zb-link, .zb-accion { transition: none; transform: none !important; }
+}
+@media print {
+    .zb-nav, .zb-estado, .zb-columna-eventos .btn, .zb-columna-eventos form { display: none !important; }
+    .zb-tablero { display: block; }
+    .zb-columna { border: 0; }
+    .zb-evento { break-inside: avoid; }
+}

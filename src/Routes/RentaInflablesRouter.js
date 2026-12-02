@@ -7,6 +7,7 @@ const authController = require('../Controllers/AuthController');
 const router = express.Router();
 
 router.use(
+    '/inflables/caja',
     authController.hasRole([
         'Administrador',
         'Cajero rentas',

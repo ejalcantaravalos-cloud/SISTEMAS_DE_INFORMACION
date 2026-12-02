@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Incidencias | ZABAVA</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="/css/Tickets.css" rel="stylesheet">
+    <link href="/css/Avisos.css" rel="stylesheet">
+    <link href="/css/Incidencias.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/RestaurantePanel.css">
+</head>
+<body>
+    <%
+        const base = '/ordenes/incidencias';
+        const dinero = n => Number(n || 0).toLocaleString('es-MX', {style: 'currency', currency: 'MXN'});
+        const fecha = n => n ? new Date(n).toLocaleString('es-MX', {timeZone: 'America/Mexico_City'}) : '—';
+        const panel = permisos.admin ? '/admin' : permisos.caja ? '/ordenes/caja' : permisos.mesero ? '/ordenes/mesero' : user.roles.includes('Jefe de cocina') ? '/jefe-cocina' : '/ordenes/cocina';
+    %>
+    <%- include('partials/RestauranteNav', { paginaRestaurante: 'incidencias', modoRestaurante: '' }) %>
+    <main class="container py-4">
+        <% if (regreso) { %>
+            <div class="panel-ticket p-4">
+                <h1 class="h4">No se pudo completar la operación</h1>
+                <p><%= aviso %></p>
+                <a class="btn btn-morado-ticket" href="<%= regreso %>">Regresar</a>
+                <a class="btn btn-outline-secondary" href="<%= base %>">Ver bandeja</a>
+            </div>
+        <% } else if (!detalle) { %>
+            <h1 class="h3 fw-bold"><%= permisos.soloCocina ? 'Reposiciones pendientes' : 'Atención de pedidos' %></h1>
+            <p class="text-secondary">Las incidencias sin resolver permanecen visibles aunque sean de otro día.</p>
+            <% if (!permisos.soloCocina) { %>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <a class="btn <%= modo === 'pendientes' && !buscar ? 'btn-morado-ticket' : 'btn-outline-secondary' %>" href="<%= base %>">Pendientes</a>
+                    <a class="btn <%= modo === 'historial' && !buscar ? 'btn-morado-ticket' : 'btn-outline-secondary' %>" href="<%= base %>?modo=historial">Historial de resueltas</a>
+                </div>
+                <% if (modo === 'historial' && !buscar) { %>
+                    <%- include('partials/FiltroFechaRestaurante', { rutaFecha: base, fechas, modoFecha: 'historial' }) %>
+                    <p class="small text-secondary">Pedidos con incidencias resueltas en la fecha seleccionada.</p>
+                <% } %>
+            <% } %>
+            <form class="row g-2 mb-4" method="GET" action="<%= base %>">
+                <div class="col-12 small text-secondary"><%= permisos.registrar ? 'Busca un pedido de cualquier fecha para registrar una queja nueva.' : 'Busca una incidencia por pedido o folio.' %></div>
+                <div class="col-md-8">
+                    <label for="buscar" class="form-label">Folio o número de pedido</label>
+                    <input id="buscar" class="form-control" name="buscar" maxlength="60" value="<%= buscar %>" placeholder="REST-00000125 o 125">
+                </div>
+                <div class="col-auto align-self-end">
+                    <button class="btn btn-morado-ticket">Buscar</button>
+                    <a class="btn btn-outline-secondary" href="<%= base %>">Limpiar</a>
+                </div>
+            </form>
+            <h2 class="h5 mb-3"><%= buscar.trim() ? 'Resultados de búsqueda' : modo === 'historial' ? 'Pedidos con incidencias resueltas' : 'Pendientes de atención' %></h2>
+            <div class="row g-3">
+                <% pedidos.forEach(p => { %>
+                    <div class="col-md-6 col-xl-4">
+                        <article class="panel-ticket p-3 h-100 <%= Number(p.pendientes) || Number(p.solicitudes) ? 'incidencia-activa' : '' %>">
+                            <div class="d-flex justify-content-between gap-2">
+                                <h2 class="h5">Pedido #<%= p.id %></h2>
+                                <span class="small"><%= p.estado %></span>
+                            </div>
+                            <p class="mb-1"><%= p.nombre_referencia || p.tipo_entrega %></p>
+                            <% if (permisos.financiero) { %><p class="small mb-1"><%= p.folio || 'Sin ticket' %></p><% } %>
+                            <% if (Number(p.pendientes)) { %><p class="fw-semibold mb-1">⚠ Incidencias abiertas</p><% } %>
+                            <% if (modo === 'historial' && !buscar && !Number(p.pendientes) && !Number(p.solicitudes)) { %><p class="text-success small mb-1">Incidencias resueltas</p><% } %>
+                            <% if (permisos.financiero && Number(p.solicitudes)) { %><p class="small mb-2">Devoluciones por atender: <%= p.solicitudes %></p><% } %>
+                            <a class="btn btn-sm btn-morado-ticket mt-2" href="<%= base %>/<%= p.id %>">Consultar</a>
+                        </article>
+                    </div>
+                <% }) %>
+                <% if (!pedidos.length) { %><p class="text-secondary"><%= buscar.trim() ? 'No se encontró el pedido.' : modo === 'historial' ? 'No hay incidencias resueltas en esta fecha.' : 'No hay incidencias pendientes.' %></p><% } %>
+            </div>
+            <p class="small text-secondary mt-3">La búsqueda por número o folio abarca cualquier fecha. Los pendientes no se ocultan al cambiar de día.</p>
+        <% } else { %>
+            <% const {p, detalles, incidencias, f, solicitudes} = detalle; const ruta = base + '/' + p.id; %>
+            <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+                <div>
+                    <h1 class="h3 fw-bold">Pedido #<%= p.id %></h1>
+                    <p class="text-secondary mb-0"><%= p.nombre_referencia || p.tipo_entrega %> · <%= p.estado %></p>
+                    <% if (permisos.financiero) { %><p class="mb-0"><%= p.folio || 'Sin ticket' %></p><% } %>
+                </div>
+                <% if (permisos.financiero && p.folio) { %><a class="btn btn-outline-secondary align-self-start" href="/ordenes/tickets/<%= p.id %>">Ver ticket</a><% } %>
+            </div>
+            <% if (f) { %>
+                <div class="row g-2 mb-4">
+                    <% [['Total original', f.total], ['Pagado', f.pagado], ['Devuelto', f.devuelto], ['Cobrado neto', f.pagado - f.devuelto]].forEach(([nombre, cantidad]) => { %>
+                        <div class="col-6 col-lg-3"><div class="panel-ticket p-3"><small><%= nombre %></small><div class="h5 mb-0"><%= dinero(cantidad / 100) %></div></div></div>
+                    <% }) %>
+                </div>
+            <% } %>
+            <% if (permisos.registrar && p.estado === 'Entregado') { %>
+                <section class="panel-ticket p-3 p-md-4 mb-4">
+                    <h2 class="h5">Registrar queja</h2>
+                    <% if (detalles.some(d => Number(d.restantes) > 0)) { %>
+                        <form action="<%= ruta %>/registrar" method="POST" class="row g-3">
+                            <div class="col-md-9">
+                                <label for="detalle_id" class="form-label">Producto afectado</label>
+                                <select id="detalle_id" name="detalle_id" class="form-select" required>
+                                    <% detalles.filter(d => Number(d.restantes) > 0).forEach(d => { %>
+                                        <option value="<%= d.id %>"><%= d.nombre %> · <%= d.restantes %> de <%= d.cantidad %> piezas disponibles para reportar<% if (permisos.financiero) { %> · <%= dinero(d.precio) %> c/u<% } %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label for="cantidad" class="form-label">Cantidad</label>
+                                <input id="cantidad" name="cantidad" type="number" min="1" step="1" value="1" class="form-control" required>
+                            </div>
+                            <div class="col-12">
+                                <label for="motivo" class="form-label">¿Qué sucedió?</label>
+                                <textarea id="motivo" name="motivo" maxlength="500" class="form-control" required placeholder="Ej. La carne salió cruda."></textarea>
+                            </div>
+                            <div><button class="btn btn-morado-ticket">Registrar incidencia</button></div>
+                        </form>
+                    <% } else { %><p class="text-secondary mb-0">Todas las piezas ya tienen una incidencia abierta o una compensación.</p><% } %>
+                </section>
+            <% } %>
+            <section class="mb-4">
+                <h2 class="h5">Incidencias</h2>
+                <% if (!incidencias.length) { %><p class="text-secondary">No hay incidencias para mostrar.</p><% } %>
+                <% incidencias.forEach(i => { %>
+                    <% const accion = ruta + '/' + i.id; %>
+                    <article class="panel-ticket p-3 p-md-4 mb-3 <%= i.estado !== 'RESUELTA' ? 'incidencia-activa' : '' %>">
+                        <div class="d-flex justify-content-between gap-2">
+                            <h3 class="h5">#<%= i.id %> · <%= i.cantidad_afectada %> × <%= i.nombre %></h3>
+                            <span class="fw-semibold"><%= i.estado === 'RESUELTA' ? 'Resuelta' : i.resolucion === 'REPOSICION' ? (i.estado === 'EN_ATENCION' ? 'Lista para entregar' : 'Reposición pendiente') : i.estado === 'EN_ATENCION' ? 'En atención' : 'Pendiente' %></span>
+                        </div>
+                        <small>Registrada: <%= fecha(i.fecha_registro) %></small>
+                        <p class="mt-2 texto-incidencia"><%= i.motivo %></p>
+                        <% if (i.resolucion === 'REPOSICION') { %>
+                            <% i.ingredientes.forEach(m => { %><div class="small"><%= m.accion === 'QUITADO' ? 'Sin ' : 'Extra ' %><%= m.nombre %><%= m.accion === 'EXTRA' ? ' × ' + m.porciones : '' %></div><% }) %>
+                            <% if (i.nota_cocina) { %><p class="small">Nota: <%= i.nota_cocina %></p><% } %>
+                        <% } %>
+                        <% if (i.estado === 'RESUELTA') { %>
+                            <p class="mb-0">Resolución: <%= i.resolucion %> · <%= fecha(i.fecha_resolucion) %></p>
+                            <p class="small texto-incidencia mb-0"><%= i.observaciones_resolucion || '' %></p>
+                        <% } else if (!i.resolucion) { %>
+                            <div class="d-flex flex-wrap gap-2 mt-3">
+                                <% if (permisos.registrar && i.tipo === 'PREPARADO') { %>
+                                    <form action="<%= accion %>/reponer" method="POST"><button class="btn btn-outline-dark">Solicitar reposición</button></form>
+                                <% } %>
+                                <% if (permisos.financiero && p.folio && f.pagado >= f.total && f.pagado > 0) { %>
+                                    <form action="<%= accion %>/solicitar" method="POST"><button class="btn btn-morado-ticket">Solicitar devolución de <%= dinero(Number(i.precio) * Number(i.cantidad_afectada)) %></button></form>
+                                <% } %>
+                            </div>
+                            <% if (permisos.financiero) { %>
+                                <% if (!p.folio || f.pagado < f.total || !f.pagado) { %><p class="small mt-2">Para reembolsar, la compra debe estar pagada y tener ticket. No se modifica el importe pendiente de cobro.</p><% } %>
+                            <% } %>
+                            <% if (permisos.cerrar) { %>
+                                <form class="mt-3" action="<%= accion %>/cerrar" method="POST">
+                                    <label class="form-label" for="cerrar-<%= i.id %>">Motivo de cierre sin compensación</label>
+                                    <div class="input-group"><input id="cerrar-<%= i.id %>" name="motivo" class="form-control" maxlength="500" required><button class="btn btn-outline-secondary">Cerrar queja</button></div>
+                                </form>
+                            <% } %>
+                        <% } else if (i.resolucion === 'REPOSICION') { %>
+                            <% if ((permisos.cocina || permisos.admin) && i.estado === 'PENDIENTE') { %>
+                                <form class="mt-3" action="<%= accion %>/lista" method="POST"><button class="btn btn-morado-ticket">Marcar reposición lista</button></form>
+                            <% } %>
+                            <% if ((permisos.mesero || permisos.admin) && i.estado === 'EN_ATENCION') { %>
+                                <form class="mt-3" action="<%= accion %>/entregar" method="POST"><button class="btn btn-success">Confirmar entrega de reposición</button></form>
+                            <% } %>
+                        <% } else { %>
+                            <p class="mb-0">Solicitud de devolución #<%= i.solicitud_id %> · <%= i.estado_solicitud %></p>
+                        <% } %>
+                    </article>
+                <% }) %>
+            </section>
+            <% if (permisos.financiero) { %>
+                <section>
+                    <h2 class="h5">Solicitudes de devolución</h2>
+                    <% if (!solicitudes.length) { %><p class="text-secondary">No hay solicitudes para este pedido.</p><% } %>
+                    <% solicitudes.forEach(s => { %>
+                        <% const accion = ruta + '/solicitud/' + s.id; %>
+                        <article class="panel-ticket p-3 p-md-4 mb-3 <%= ['SOLICITADA','APROBADA'].includes(s.estado) ? 'incidencia-activa' : '' %>">
+                            <h3 class="h5">Solicitud #<%= s.id %> · <%= s.estado %></h3>
+                            <p class="small"><%= s.nombre || 'Cancelación del pedido' %></p>
+                            <p class="texto-incidencia"><%= s.motivo %></p>
+                            <p>Importe: <strong><%= dinero(s.objetivo / 100) %></strong> · Devuelto: <%= dinero(s.realizado / 100) %></p>
+                            <% if (s.bloqueo) { %><p class="text-danger"><%= s.bloqueo %></p><% } %>
+                            <% if (s.plan) { %>
+                                <p class="mb-1 fw-semibold">Métodos originales:</p>
+                                <% s.plan.forEach(m => { %><div><%= m.nombre %>: <%= dinero(m.cantidad / 100) %></div><% }) %>
+                            <% } %>
+                            <% if (s.estado === 'SOLICITADA' && permisos.admin) { %>
+                                <% if (s.plan) { %><form class="mt-3" action="<%= accion %>/aprobar" method="POST"><button class="btn btn-success">Autorizar devolución</button></form><% } %>
+                                <form class="mt-3" action="<%= accion %>/rechazar" method="POST">
+                                    <label class="form-label" for="rechazo-<%= s.id %>">Motivo de rechazo</label>
+                                    <div class="input-group"><input id="rechazo-<%= s.id %>" name="motivo" maxlength="500" class="form-control" required><button class="btn btn-outline-danger">Rechazar</button></div>
+                                </form>
+                            <% } else if (s.estado === 'SOLICITADA') { %>
+                                <p class="mt-3 mb-0">Pendiente de autorización del administrador.</p>
+                            <% } else if (s.estado === 'APROBADA' && s.plan) { %>
+                                <form class="mt-3" action="<%= accion %>/devolver" method="POST">
+                                    <input type="hidden" name="plan" value="<%= s.firma %>">
+                                    <label class="form-label" for="referencia-<%= s.id %>">Referencia <%= s.plan.some(m => m.codigo !== 'EFECTIVO') ? '(obligatoria)' : '(opcional)' %></label>
+                                    <input id="referencia-<%= s.id %>" name="referencia" class="form-control" maxlength="120" <%= s.plan.some(m => m.codigo !== 'EFECTIVO') ? 'required' : '' %>>
+                                    <div class="form-check my-3">
+                                        <input class="form-check-input" type="checkbox" id="confirmar-<%= s.id %>" name="confirmar" value="1" required>
+                                        <label class="form-check-label" for="confirmar-<%= s.id %>">Confirmo que entregué el dinero o realicé el reembolso por los métodos indicados. El sistema solo registra la devolución.</label>
+                                    </div>
+                                    <button class="btn btn-morado-ticket">Registrar reembolso</button>
+                                </form>
+                            <% } %>
+                        </article>
+                    <% }) %>
+                </section>
+            <% } %>
+        <% } %>
+    </main>
+    <%- include('partials/Aviso') %>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

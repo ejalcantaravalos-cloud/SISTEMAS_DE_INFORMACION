@@ -1,0 +1,14 @@
+<form method="GET" action="<%= rutaFecha %>" class="d-flex flex-wrap gap-2 align-items-end mb-3 no-imprimir">
+    <% if (typeof modoFecha !== 'undefined' && modoFecha) { %><input type="hidden" name="modo" value="<%= modoFecha %>"><% } %>
+    <% const sufijoFecha = typeof modoFecha !== 'undefined' && modoFecha ? '&modo=' + encodeURIComponent(modoFecha) : ''; %>
+    <a class="btn btn-outline-secondary" href="<%= rutaFecha %>?fecha=<%= fechas.anterior %><%= sufijoFecha %>" aria-label="Día anterior"><i class="bi bi-chevron-left"></i> Anterior</a>
+    <div>
+        <label class="form-label small fw-semibold" for="fechaHistorial">Fecha</label>
+        <input class="form-control" id="fechaHistorial" type="date" name="fecha" value="<%= fechas.dia %>" max="<%= fechas.hoy %>" required>
+    </div>
+    <button class="btn btn-outline-secondary" type="submit">Consultar</button>
+    <% if (fechas.dia < fechas.hoy) { %>
+        <a class="btn btn-outline-secondary" href="<%= rutaFecha %>?fecha=<%= fechas.siguiente %><%= sufijoFecha %>">Siguiente <i class="bi bi-chevron-right"></i></a>
+    <% } %>
+    <a class="btn btn-outline-secondary" href="<%= rutaFecha %>?fecha=<%= fechas.hoy %><%= sufijoFecha %>">Hoy</a>
+</form>

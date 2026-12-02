@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="es">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Empaquetados | Administración</title>
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+        <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+        <link rel="stylesheet" href="/css/Avisos.css">
+        <style>
+            body {
+                background:#f8f7fc;
+                color:#232033;
+            }
+
+            .barra {
+                background:#4e326f;
+            }
+
+            .barra a {
+                color:white;
+                text-decoration:none;
+            }
+
+            .tarjeta {
+                border:1px solid #e7e2ef;
+                border-radius:1rem;
+                box-shadow:0 5px 18px rgba(50,29,70,.04);
+            }
+
+            .btn-morado {
+                background:#67438d;
+                color:white;
+                border-color:#67438d;
+            }
+
+            .btn-morado:hover {
+                background:#543575;
+                color:white;
+            }
+
+            .miniatura {
+                width:58px;
+                height:58px;
+                object-fit:cover;
+                border-radius:.65rem;
+                background:#eee9f5;
+            }
+
+            .producto-inactivo {
+                background:#f3f1f5;
+            }
+
+            .entrada {
+                background:#f8f7fc;
+                border-radius:.7rem;
+                padding:1rem;
+            }
+
+            .menu-lista {
+                max-height:160px;
+                overflow:auto;
+            }
+
+            .producto-nombre {
+                overflow-wrap:anywhere;
+            }
+
+        </style>
+    </head>
+    <body>
+        <%
+            // El panel de regreso depende del rol autenticado.
+            const esAdministrador = Array.isArray(user?.roles) &&
+                user.roles.includes('Administrador');
+            const rutaPanel = esAdministrador ? '/admin' : '/jefe-cocina';
+        %>
+        <% const ruta = '/admin/menu/empaquetados'; %>
+        <nav class="barra py-3 mb-4">
+            <div class="container d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <strong>
+                    <i class="bi bi-box-seam me-2">
+                    </i>
+                    Diversión y Eventos · Empaquetados</strong>
+                <div class="d-flex flex-wrap gap-3 small">
+                    <a href="<%= rutaPanel %>">Panel</a>
+                    <a href="/admin/menu/productos">Platillos</a>
+                    <a href="/admin/ingredientes">Ingredientes</a>
+                    <a href="/admin/menu/categorias">Categorías</a>
+                    <a href="/admin/menu/menus">Menús</a>
+                </div>
+            </div>
+        </nav>
+        <main class="container pb-5">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+                <div>
+                    <h1 class="h3 fw-bold mb-1">Productos empaquetados</h1>
+                    <p class="text-secondary mb-0">Productos de entrega directa, sin receta.</p>
+                </div>
+                <span class="badge text-bg-light border p-2"><%= productos.length %> productos</span>
+            </div>
+            <div class="row g-4 align-items-start">
+                <div class="col-lg-5">
+                    <section class="card tarjeta">
+                        <div class="card-body p-4">
+                            <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                                <h2 class="h5 fw-bold mb-0"><%= editar ? 'Editar producto' : 'Registrar producto' %></h2>
+                                <% if (editar) { %>
+                                    <a class="btn btn-sm btn-outline-secondary" href="<%= ruta %>">Cancelar</a>
+                                <% } %>
+                            </div>
+                            <form method="POST" action="<%= editar ? ruta + '/' + editar.id + '/editar' : ruta %>" enctype="multipart/form-data">
+                                <div class="mb-3">
+                                    <label class="form-label" for="nombre">Nombre</label>
+                                    <input class="form-control" id="nombre" name="nombre" required maxlength="120" value="<%= editar ? editar.nombre : '' %>" placeholder="Ej. Refresco cola 600 ml">
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="descripcion">Descripción</label>
+                                    <textarea class="form-control" id="descripcion" name="descripcion" rows="2" maxlength="5000"><%= editar ? editar.descripcion || '' : '' %></textarea>
+                                </div>
+                                <div class="row g-3 mb-3">
+                                    <div class="col-sm-6">
+                                        <label class="form-label" for="precio">Precio de venta ($)</label>
+                                        <input class="form-control" type="number" id="precio" name="precio_base" step="0.01" min="0" max="9999999999.99" required value="<%= editar ? editar.precio_base : '' %>">
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label" for="categoria">Categoría</label>
+                                        <select id="categoria" name="categoria_id" class="form-select">
+                                            <option value="">Sin categoría</option>
+                                            <% categorias.forEach(c => { %>
+                                                <option value="<%= c.id %>" <%= editar && Number(editar.categoria_id) === Number(c.id) ? 'selected' : '' %>><%= c.nombre %></option>
+                                            <% }); %>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label" for="imagen">Fotografía (opcional)</label>
+                                    <% if (editar && editar.imagen_url) { %>
+                                        <div class="mb-2">
+                                            <img class="miniatura" src="<%= editar.imagen_url %>" alt="Imagen actual">
+                                        </div>
+                                    <% } %>
+                                    <input type="file" class="form-control" id="imagen" name="imagen" accept="image/jpeg,image/png,image/webp">
+                                    <div class="form-text">JPG, PNG o WEBP, máximo 5 MB.
+                                        <% if (editar) { %>
+                                            Si no eliges una imagen, conservamos la actual.
+                                        <% } %>
+                                    </div>
+                                </div>
+                                <fieldset class="mb-3">
+                                    <legend class="form-label fs-6">Menús</legend>
+                                    <div class="menu-lista border rounded p-2">
+                                        <% if (!menus.length) { %>
+                                            <small class="text-secondary">Todavía no hay menús.</small>
+                                        <% } %>
+                                        <% menus.forEach(m => { %>
+                                            <div class="form-check">
+                                                <input type="checkbox" class="form-check-input" name="menu_ids" value="<%= m.id %>" id="menu-<%= m.id %>" <%= editar && editar.menu_ids.some(id => Number(id) === Number(m.id)) ? 'checked' : '' %>>
+                                                <label class="form-check-label" for="menu-<%= m.id %>"><%= m.nombre %><%= Number(m.activo) ? '' : ' (inactivo)' %></label>
+                                            </div>
+                                        <% }); %>
+                                    </div>
+                                </fieldset>
+                                <% if (!editar) { %>
+                                    <fieldset class="entrada mb-3">
+                                        <legend class="fs-6 fw-semibold">Existencias iniciales (opcional)</legend>
+                                        <p class="small text-secondary">Cada venta equivale a una pieza. Si no hay existencias iniciales, deja los cuatro campos vacíos.</p>
+                                        <div class="row g-2">
+                                            <div class="col-6">
+                                                <label class="form-label" for="cantidad">Piezas</label>
+                                                <input class="form-control" type="number" name="cantidad" id="cantidad" min="1" max="999999999" step="1">
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="form-label" for="costo">Costo por pieza ($)</label>
+                                                <input class="form-control" type="number" name="costo_unitario" id="costo" min="0" max="9999999999.99" step=".01">
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="form-label" for="lote">Código de lote</label>
+                                                <input class="form-control" name="codigo_lote" id="lote" maxlength="80">
+                                            </div>
+                                            <div class="col-6">
+                                                <label class="form-label" for="caducidad">Caducidad</label>
+                                                <input type="date" class="form-control" name="fecha_caducidad" id="caducidad">
+                                            </div>
+                                        </div>
+                                    </fieldset>
+                                <% } else if (editar.item_nombre && editar.item_nombre !== editar.nombre) { %>
+                                    <p class="small text-secondary">Artículo de inventario vinculado: <%= editar.item_nombre %>. Su nombre se conserva independientemente del nombre comercial.</p>
+                                <% } %>
+                                <button class="btn btn-morado w-100" type="submit"><%= editar ? 'Guardar cambios' : 'Registrar producto' %></button>
+                            </form>
+                        </div>
+                    </section>
+                </div>
+                <div class="col-lg-7">
+                    <section class="card tarjeta">
+                        <div class="card-body p-4">
+                            <h2 class="h5 fw-bold mb-3">Catálogo</h2>
+                            <% if (!productos.length) { %>
+                                <p class="text-secondary mb-0">No hay productos empaquetados registrados.</p>
+                            <% } %>
+                            <% productos.forEach(p => { const valido = p.item_id && p.unidad === 'pieza' && Number(p.cantidad_unidad) === 1; %>
+                                <article class="border rounded-3 p-3 mb-3 <%= Number(p.activo) ? '' : 'producto-inactivo' %>">
+                                    <div class="d-flex gap-3 align-items-start">
+                                        <% if (p.imagen_url) { %>
+                                            <img class="miniatura flex-shrink-0" src="<%= p.imagen_url %>" alt="">
+                                        <% } else { %>
+                                            <div class="miniatura d-flex align-items-center justify-content-center flex-shrink-0">
+                                                <i class="bi bi-box-seam fs-3 text-secondary">
+                                                </i>
+                                            </div>
+                                        <% } %>
+                                        <div class="flex-grow-1 producto-nombre">
+                                            <h3 class="h6 fw-bold mb-1"><%= p.nombre %>
+                                                <% if (Number(p.favorito)) { %>
+                                                    <i class="bi bi-star-fill text-warning" aria-label="Favorito">
+                                                    </i>
+                                                <% } %>
+                                            </h3>
+                                            <div class="small text-secondary"><%= p.categoria_nombre || 'Sin categoría' %> · $<%= Number(p.precio_base).toFixed(2) %></div>
+                                            <% if (p.descripcion) { %>
+                                                <p class="small mb-1"><%= p.descripcion %></p>
+                                            <% } %>
+                                        </div>
+                                        <span class="badge <%= Number(p.activo) ? 'text-bg-success' : 'text-bg-secondary' %>"><%= Number(p.activo) ? 'Activo' : 'Inactivo' %></span>
+                                    </div>
+                                    <% if (valido) { %>
+                                        <p class="small mt-2 mb-2">
+                                            <strong><%= Number(p.cantidad_disponible) %></strong> piezas disponibles (sin reservas ni caducados).
+                                            <% if (!Number(p.item_activo)) { %>
+                                                <span class="text-danger">Insumo inactivo.</span>
+                                            <% } %>
+                                        </p>
+                                    <% } else { %>
+                                        <p class="small text-danger mt-2">Relación de inventario ausente o distinta de una pieza. Requiere revisión antes de vender.</p>
+                                    <% } %>
+                                    <div class="d-flex flex-wrap gap-2 mt-2">
+                                        <a class="btn btn-sm btn-outline-secondary" href="<%= ruta %>?editar=<%= p.id %>">
+                                            <i class="bi bi-pencil me-1">
+                                            </i>
+                                            Editar</a>
+                                        <form method="POST" action="<%= ruta %>/<%= p.id %>/estado">
+                                            <input type="hidden" name="activo" value="<%= Number(p.activo) ? 0 : 1 %>">
+                                            <button class="btn btn-sm <%= Number(p.activo) ? 'btn-outline-danger' : 'btn-outline-success' %>" type="submit"><%= Number(p.activo) ? 'Desactivar' : 'Activar' %></button>
+                                        </form>
+                                        <form method="POST" action="<%= ruta %>/<%= p.id %>/destacar">
+                                            <input type="hidden" name="favorito" value="<%= Number(p.favorito) ? 0 : 1 %>">
+                                            <button class="btn btn-sm btn-outline-secondary" type="submit">
+                                                <i class="bi <%= Number(p.favorito) ? 'bi-star-fill' : 'bi-star' %>">
+                                                </i><%= Number(p.favorito) ? 'Quitar favorito' : 'Favorito' %></button>
+                                        </form>
+                                    </div>
+                                    <% if (valido && Number(p.activo) && Number(p.item_activo)) { %>
+                                        <details class="mt-3">
+                                            <summary class="text-primary">Registrar entrada de inventario</summary>
+                                            <form class="entrada mt-2" method="POST" action="<%= ruta %>/<%= p.id %>/entrada">
+                                                <div class="row g-2">
+                                                    <div class="col-6">
+                                                        <label class="form-label" for="cantidad-<%= p.id %>">Piezas</label>
+                                                        <input class="form-control" type="number" name="cantidad" id="cantidad-<%= p.id %>" min="1" max="999999999" step="1" required>
+                                                    </div>
+                                                    <div class="col-6">
+                                                        <label class="form-label" for="costo-<%= p.id %>">Costo por pieza ($)</label>
+                                                        <input class="form-control" type="number" name="costo_unitario" id="costo-<%= p.id %>" min="0" max="9999999999.99" step=".01" required>
+                                                    </div>
+                                                    <div class="col-6">
+                                                        <label class="form-label" for="lote-<%= p.id %>">Código de lote</label>
+                                                        <input class="form-control" name="codigo_lote" id="lote-<%= p.id %>" maxlength="80">
+                                                    </div>
+                                                    <div class="col-6">
+                                                        <label class="form-label" for="fecha-<%= p.id %>">Caducidad</label>
+                                                        <input class="form-control" type="date" name="fecha_caducidad" id="fecha-<%= p.id %>">
+                                                    </div>
+                                                </div>
+                                                <button class="btn btn-sm btn-morado mt-3" type="submit">Guardar entrada</button>
+                                            </form>
+                                        </details>
+                                    <% } %>
+                                </article>
+                            <% }); %>
+                        </div>
+                    </section>
+                </div>
+            </div>
+        </main>
+        <%- include('partials/Aviso') %>
+        <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    </body>
+</html>

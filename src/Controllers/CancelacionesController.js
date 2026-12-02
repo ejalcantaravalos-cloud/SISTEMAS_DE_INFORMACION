@@ -20,9 +20,6 @@ const AREAS = {
     }
 };
 
-// ========================================
-// VALIDACIONES DEL FORMULARIO
-// ========================================
 
 function exigir(condicion, mensaje) {
     if (!condicion) {
@@ -86,9 +83,6 @@ function prepararDatos(area, body = {}) {
     };
 }
 
-// ========================================
-// CONTROLADOR REUTILIZABLE POR ÁREA
-// ========================================
 
 class CancelacionesController {
     static async listar(area, req, res, errorVisible = null) {

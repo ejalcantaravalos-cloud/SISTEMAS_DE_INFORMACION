@@ -7,8 +7,11 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="/css/PedidoRegistro.css" rel="stylesheet">
     <link rel="stylesheet" href="/css/Avisos.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/RestaurantePanel.css">
 </head>
 <body class="registro-pedidos">
+<%- include('partials/RestauranteNav', { paginaRestaurante: 'pedidos', modoRestaurante: 'caja' }) %>
 <%
     const listaPedidos = Array.isArray(pedidos) ? pedidos : [];
     const dinero = (n) => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -23,7 +26,7 @@
     const fechaLocal = (fecha) => {
         if (!fecha) return 'Sin fecha';
         const f = new Date(fecha);
-        return Number.isNaN(f.getTime()) ? 'Sin fecha' : f.toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' });
+        return Number.isNaN(f.getTime()) ? 'Sin fecha' : f.toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Mexico_City' });
     };
     const contar = (estado) => listaPedidos.filter(p => p.estado === estado).length;
 %>
@@ -33,15 +36,19 @@
             <h2 class="fw-bold mb-1">Registro de pedidos</h2>
             <p class="text-muted mb-0">Consulta las órdenes registradas y sus ingredientes personalizados.</p>
         </div>
-        <div class="d-flex gap-2 no-imprimir">
-            <button type="button" class="btn btn-light btn-sm" onclick="window.print()">Imprimir listado</button>
-            <% if ((user.roles || []).some(r => ['Cajero restaurante', 'Administrador'].includes(r))) { %>
-                <a href="/restaurante/cancelaciones" class="btn btn-outline-light btn-sm">Cancelaciones</a>
-            <% } %>
-            <a href="/ordenes/caja" class="btn btn-outline-light btn-sm">← Volver a caja</a>
-        </div>
+        <button type="button" class="btn btn-light btn-sm no-imprimir" onclick="window.print()">Imprimir listado</button>
     </header>
 
+    <div class="d-flex flex-wrap gap-2 mb-3 no-imprimir">
+        <a href="/ordenes/pedidos?fecha=<%= fechas.dia %>" class="btn <%= activos ? 'btn-outline-secondary' : 'btn-primary' %>">Historial por día</a>
+        <a href="/ordenes/pedidos?alcance=activos" class="btn <%= activos ? 'btn-primary' : 'btn-outline-secondary' %>">Activos de cualquier fecha</a>
+    </div>
+    <% if (!activos) { %>
+        <%- include('partials/FiltroFechaRestaurante', { rutaFecha: '/ordenes/pedidos', fechas }) %>
+        <p class="text-secondary small">Pedidos registrados el <%= fechas.dia %> · Hora de México.</p>
+    <% } else { %>
+        <p class="text-secondary small">Pedidos todavía en atención, sin importar cuándo se registraron.</p>
+    <% } %>
     <section class="row g-3 mb-4" aria-label="Resumen de pedidos">
         <div class="col-6 col-xl"><div class="tarjeta-resumen"><div class="text-muted small mb-1">Pedidos registrados</div><div class="numero-resumen"><%= listaPedidos.length %></div></div></div>
         <div class="col-6 col-xl"><div class="tarjeta-resumen"><div class="text-muted small mb-1">Enviados</div><div class="numero-resumen"><%= contar('Enviado') %></div></div></div>
@@ -109,15 +116,15 @@
                         <td class="small text-muted" style="max-width:220px"><span class="texto-nota"><%= p.nota || 'Sin notas' %></span></td>
                         <td class="text-end fw-bold text-success">$<%= dinero(p.total) %></td>
                         <td><span class="badge-estado <%= claseEstado(p.estado) %>"><%= nombreEstado(p.estado) %></span></td>
-                        <td class="small text-muted"><%= fechaLocal(p.fecha_pedido) %></td>
+                        <td class="small text-muted"><%= fechaLocal(p.fecha_pedido_utc || p.fecha_pedido) %></td>
                         <td class="text-end pe-3 no-imprimir">
                             <button type="button" class="btn btn-sm btn-comanda" data-bs-toggle="collapse"
                                             data-bs-target="#detallePedido-<%= p.id %>" aria-expanded="false"
                                             aria-controls="detallePedido-<%= p.id %>">Ver comanda</button>
-                            <% if (p.estado === 'Enviado' && !p.reservacion_id && p.tipo_entrega !== 'EVENTO' && Number(p.usuario_id) === Number(user.id)) { %>
+                            <% if (p.estado === 'Enviado' && !Number(p.tiene_pago) && !p.reservacion_id && p.tipo_entrega !== 'EVENTO' && Number(p.usuario_id) === Number(user.id)) { %>
                                 <a class="btn btn-sm btn-outline-primary" href="/ordenes/pedidos/<%= p.id %>/editar">Editar</a>
                             <% } %>
-                            <% if (p.estado === 'Enviado' && !p.reservacion_id && (user.roles || []).some(r => ['Cajero restaurante', 'Administrador'].includes(r))) { %>
+                            <% if ((p.estado === 'Enviado' || (p.estado === 'Listo para entregar' && Number(p.solo_empaquetados))) && !p.reservacion_id && (user.roles || []).some(r => ['Cajero restaurante', 'Administrador'].includes(r))) { %>
                                 <a class="btn btn-sm btn-outline-danger" href="/restaurante/cancelaciones?pedido=<%= p.id %>">Cancelar</a>
                             <% } %>
                         </td>
@@ -148,18 +155,16 @@
                                                         const cambios = Array.isArray(d.modificaciones) ? d.modificaciones : [];
                                                         const quitados = cambios.filter(m => m.accion === 'QUITADO' || m.accion === 'QUITAR');
                                                         const extras = cambios.filter(m => m.accion === 'EXTRA');
-                                                        const opciones = Array.isArray(d.opciones) ? d.opciones : [];
                                                         const cantidad = Number(d.cantidad || 0);
                                                         const precioBase = Number(d.precio_unitario ?? d.precio ?? 0);
                                                         const extrasPorUnidad = extras.reduce((acum, m) => acum + Number(m.porciones || 0) * Number(m.precio_extra_unitario || 0), 0);
-                                                        const opcionesPorUnidad = opciones.reduce((acum, o) => acum + Number(o.ajuste_precio_unitario ?? o.ajuste ?? 0), 0);
-                                                        const precioConExtras = precioBase + extrasPorUnidad + opcionesPorUnidad;
+                                                        const precioConExtras = precioBase + extrasPorUnidad;
                                                         const subtotal = d.subtotal == null ? precioConExtras * cantidad : Number(d.subtotal);
                                                     %>
                                                         <tr>
                                                             <td>
                                                                 <div class="fw-semibold"><%= d.nombre || d.nombre_producto_historico || 'Producto' %></div>
-                                                                <% if (quitados.length || extras.length || opciones.length) { %>
+                                                                <% if (quitados.length || extras.length) { %>
                                                                     <div class="mt-2 d-flex flex-column gap-1 small">
                                                                         <% quitados.forEach(m => { %>
                                                                             <div class="text-danger">− Sin <%= m.nombre || m.nombre_ingrediente_historico || 'ingrediente' %></div>
@@ -170,9 +175,6 @@
                                                                                     (+$<%= dinero(Number(m.precio_extra_unitario) * Number(m.porciones || 0)) %> por platillo)
                                                                                 <% } %>
                                                                             </div>
-                                                                        <% }); %>
-                                                                        <% opciones.forEach(o => { %>
-                                                                            <div class="text-primary">• <%= o.nombre || o.nombre_opcion_historico || 'Opción' %></div>
                                                                         <% }); %>
                                                                     </div>
                                                                 <% } else { %>
@@ -185,7 +187,7 @@
                                                             <td class="text-center"><%= cantidad %></td>
                                                             <td class="text-end">
                                                                 $<%= dinero(precioConExtras) %>
-                                                                <% if (extrasPorUnidad || opcionesPorUnidad) { %>
+                                                                <% if (extrasPorUnidad) { %>
                                                                     <div class="small text-muted">Base $<%= dinero(precioBase) %></div>
                                                                 <% } %>
                                                             </td>
@@ -210,7 +212,7 @@
                     </tr>
                 <% }); %>
                 <% if (listaPedidos.length === 0) { %>
-                    <tr><td colspan="8" class="sin-resultados">Todavía no hay pedidos registrados.</td></tr>
+                    <tr><td colspan="8" class="sin-resultados">No hay pedidos en esta consulta.</td></tr>
                 <% } %>
                 <tr id="filaSinCoincidencias" hidden><td colspan="8" class="sin-resultados">No encontramos pedidos con esos filtros.</td></tr>
                 </tbody>

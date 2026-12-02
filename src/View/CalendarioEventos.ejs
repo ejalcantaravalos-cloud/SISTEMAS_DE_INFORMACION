@@ -49,6 +49,7 @@
             <section class="hb-panel">
                 <h2 class="h5 fw-bold">Consultar un horario</h2>
                 <p class="small text-muted">Comprueba los salones disponibles para el intervalo del día seleccionado.</p>
+                <p class="small text-muted">Horario de México (America/Mexico_City).</p>
                 <div class="row g-2 mb-3">
                     <label class="col-6">Inicio<input class="form-control" id="horaInicio" type="time" value="12:00" required>
                 </label>
@@ -66,15 +67,46 @@
 <script>
 (() => {
     const el = id => document.getElementById(id);
-    const fechaHoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Mexico_City' });
-    const ahoraLocal = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date()).replace(' ', 'T');
-    let mes = fechaHoy.slice(0, 7), dia = fechaHoy, datos = null, secuencia = 0;
-    const fechaEtiqueta = s => new Date(s + 'T12:00:00').toLocaleDateString('es-MX', { dateStyle: 'full' });
+    const ZONA_HORARIA = 'America/Mexico_City';
+
+    // Hora del negocio, aunque el navegador use otra zona.
+    const formatoLocal = new Intl.DateTimeFormat('es-MX', {
+        timeZone: ZONA_HORARIA,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23'
+    });
+
+    function ahoraLocal(fecha = new Date()) {
+        const partes = Object.fromEntries(
+            formatoLocal.formatToParts(fecha).map(p => [p.type, p.value])
+        );
+
+        return `${partes.year}-${partes.month}-${partes.day}T${partes.hour}:${partes.minute}:${partes.second}`;
+    }
+
+    const fechaHoy = () => ahoraLocal().slice(0, 10);
+    let dia = fechaHoy();
+    let mes = dia.slice(0, 7);
+    let datos = null;
+    let secuencia = 0;
+
+    // Las fechas del calendario son días, no instantes de tiempo.
+    const fechaEtiqueta = s => new Date(s + 'T00:00:00Z').toLocaleDateString('es-MX', {
+        dateStyle: 'full',
+        timeZone: 'UTC'
+    });
+
     const diaSiguiente = s => {
         const d = new Date(s + 'T00:00:00Z');
         d.setUTCDate(d.getUTCDate() + 1);
         return d.toISOString().slice(0, 10);
     };
+    // La agenda ya devuelve los horarios locales guardados en MySQL.
     const fechaHora = s => s.replace('T', ' ').slice(0, 16);
     const cruza = (r, inicio, fin) => r.inicio < fin && r.fin > inicio;
     const ocupantes = () => datos.reservaciones.filter(r => r.estado !== 'Cancelada' && (!el('filtroSalon').value || String(r.salon_id) === el('filtroSalon').value));
@@ -96,8 +128,16 @@
     function pintar() {
         if (!datos)
             return;
-        const [anio, m] = mes.split('-').map(Number), primer = new Date(anio, m - 1, 1), numeroDias = new Date(anio, m, 0).getDate(), offset = (primer.getDay() + 6) % 7;
-        el('tituloMes').textContent = primer.toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+        const [anio, m] = mes.split('-').map(Number);
+        const primer = new Date(Date.UTC(anio, m - 1, 1));
+        const numeroDias = new Date(Date.UTC(anio, m, 0)).getUTCDate();
+        const offset = (primer.getUTCDay() + 6) % 7;
+
+        el('tituloMes').textContent = primer.toLocaleDateString('es-MX', {
+            month: 'long',
+            year: 'numeric',
+            timeZone: 'UTC'
+        });
         const cal = el('calendario');
         cal.replaceChildren();
         ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].forEach(x => cal.appendChild(crear('div', 'hb-week', x)));
@@ -208,16 +248,17 @@
     }
 
     function mover(n) {
-        const [a, m] = mes.split('-').map(Number), d = new Date(a, m - 1 + n, 1);
-        mes = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        const [a, m] = mes.split('-').map(Number);
+        const d = new Date(Date.UTC(a, m - 1 + n, 1));
+        mes = d.toISOString().slice(0, 7);
         dia = mes + '-01';
         cargar();
     }
     el('anterior').addEventListener('click', () => mover(-1));
     el('siguiente').addEventListener('click', () => mover(1));
     el('hoy').addEventListener('click', () => {
-        mes = fechaHoy.slice(0, 7);
-        dia = fechaHoy;
+        dia = fechaHoy();
+        mes = dia.slice(0, 7);
         cargar();
     });
     el('filtroSalon').addEventListener('change', pintar);

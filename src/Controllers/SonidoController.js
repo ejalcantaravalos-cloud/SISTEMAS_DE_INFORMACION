@@ -234,7 +234,7 @@ class SonidoController {
                 ? mensajes[req.query.aviso]
                 : null;
 
-            return res.render('AdminSonido', {
+            return res.render('adminSonido', {
                 user: req.user,
                 equipos,
                 aviso,
@@ -248,7 +248,7 @@ class SonidoController {
                 error
             );
 
-            return res.status(500).render('AdminSonido', {
+            return res.status(500).render('adminSonido', {
                 user: req.user,
                 equipos: [],
                 aviso: 'No se pudieron cargar los equipos.',

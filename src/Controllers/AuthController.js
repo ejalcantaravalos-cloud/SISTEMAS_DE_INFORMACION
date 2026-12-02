@@ -270,6 +270,8 @@ exports.login = async (req, res) => {
 // Prioridad de redirección cuando tiene varios roles
 const destinos = [
     ['Administrador', '/admin'],
+    ['Jefe de cocina', '/jefe-cocina'],
+    ['Administrador de rentas', '/admin-rentas'],
     ['Cajero rentas', '/rentas'],
     ['Cajero restaurante', '/Cajero'],
     ['Cocina', '/Cocinero'],

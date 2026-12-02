@@ -1,0 +1,10 @@
+.incidencia-activa {
+    background: #fff4cd !important;
+    border: 1px solid #e5c15f !important;
+    border-left: 5px solid #d7a42b !important;
+}
+
+.texto-incidencia {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

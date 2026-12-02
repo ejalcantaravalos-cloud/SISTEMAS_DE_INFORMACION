@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 
@@ -46,6 +45,32 @@ router.get(
   '/Mesero',
   authController.hasRole(['Mesero', 'Administrador']),
   (req, res) => res.redirect('/ordenes/mesero')
+);
+
+router.get(
+    '/jefe-cocina',
+    authController.hasRole([
+        'Administrador',
+        'Jefe de cocina'
+    ]),
+    (req, res) => {
+        res.render('VistaJefeCocina', {
+            user: req.user
+        });
+    }
+);
+
+router.get(
+    '/admin-rentas',
+    authController.hasRole([
+        'Administrador',
+        'Administrador de rentas'
+    ]),
+    (req, res) => {
+        res.render('VistaAdminRentas', {
+            user: req.user
+        });
+    }
 );
 
 

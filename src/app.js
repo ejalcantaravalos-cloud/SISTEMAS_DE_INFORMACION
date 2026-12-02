@@ -3,11 +3,9 @@ const path = require('path');
 const dotenv = require('dotenv');
 const cookieParser = require('cookie-parser');
 
-
 dotenv.config({
     path: path.join(__dirname, 'env', '.env')
 });
-
 
 // Rutas generales
 const router = require('./Routes/router');
@@ -19,16 +17,12 @@ const categoriaRoutes = require('./Routes/CategoriaRouters');
 // Restaurante
 const ordenRoutes = require('./Routes/OrdenRouter');
 const seguimientoRoutes = require('./Routes/SeguimientoRouter');
-
 // Inflables - Administración
 const inflableRoutes = require('./Routes/inflableRouters');
-
 // Inflables - Caja de rentas
 const RentaInflablesRouter = require('./Routes/RentaInflablesRouter');
-
 //inflables- limpieza
 const LimpiezaInflablesRouter = require('./Routes/LimpiezaInflablesRouter');
-
 //Salones
 const SalonesRouters = require('./Routes/SalonesRouters');
 const SalonesController = require('./Controllers/SalonesController');
@@ -39,19 +33,14 @@ const GestionRentasRouters = require('./Routes/GestionRentasRouters');
 const imagenRoutes = require('./Routes/imagenRouters');
 
 const authController = require('./Controllers/AuthController');
+const accesoRentas = authController.hasRole(['Administrador','Administrador de rentas']);
 const InflableController = require('./Controllers/InflableController');
 const TurnoCajaRouter = require('./Routes/TurnoCajaRouter');
 const SonidoRouters = require('./Routes/SonidoRouters');
 const MantelesRouters = require('./Routes/MantelesRouters');
 const crearCancelacionesRouter = require('./Routes/CancelacionesRouters');
 
-
-
-
-
 const app = express();
-
-
 
 app.use(express.urlencoded({
     extended: true
@@ -61,19 +50,25 @@ app.use(express.json());
 
 app.use(cookieParser());
 
-
-
 app.set('views',path.join(__dirname, 'View'));
 
 app.set('view engine', 'ejs');
 
-
-
+//rentas
 app.use( express.static(path.join(__dirname, 'Public')));
 app.use('/rentas/eventos/reservaciones',authController.hasRole('Cajero rentas'),ReservacionesEventosRouters);
 app.use('/rentas',require('./utils/ContextoMenuRentas'));
-app.use('/rentas', TurnoCajaRouter);
+app.use(
+    '/rentas/paquetes',
+    authController.hasRole([
+        'Administrador',
+        'Administrador de rentas',
+        'Cajero rentas'
+    ]),
+    PaquetesRouters
+);
 
+app.use('/rentas', TurnoCajaRouter);
 
 app.use('/admin', RentaInflablesRouter);
 
@@ -81,16 +76,13 @@ app.use('/admin', adminRoutes);
 
 
 // Solo Administrador
+app.use('/admin/menu', categoriaRoutes);
 
-app.use(
-    '/admin/menu',
-    authController.hasRole('Administrador'),
-    categoriaRoutes
-);
 
 // Solo Administrador
 
-app.use('/admin', authController.hasRole('Administrador'), inflableRoutes);
+app.use('/admin/inflables', accesoRentas);
+app.use('/admin', inflableRoutes);
 
 
 app.use( '/ordenes',  ordenRoutes);
@@ -128,13 +120,12 @@ app.get('/restaurante', (req, res) => {
 });
 
 //Salon
+app.use('/admin/salones', accesoRentas);
 app.use('/admin', SalonesRouters);
 app.get('/salones/catalogo', SalonesController.obtenerCatalogoPublico);
+app.use('/admin/sonido', accesoRentas);
 app.use('/admin', SonidoRouters);
-app.use('/admin/manteles',MantelesRouters);
-// ========================================
-// GESTIÓN DE EVENTOS - CAJERO DE RENTAS
-// ========================================
+app.use('/admin/manteles',accesoRentas, MantelesRouters);
 
 app.get(
     '/rentas/eventos',
@@ -146,7 +137,7 @@ app.get(
     }
 );
 
-app.use('/rentas/paquetes', authController.hasRole('Cajero rentas'),PaquetesRouters);
+
 app.use('/', router);
 
 app.use(
@@ -180,3 +171,29 @@ app.listen(PORT, () => {
         ` funcionando en el puerto ${PORT}`
     );
 });
+
+
+router.get(
+    '/jefe-cocina',
+    authController.hasRole([
+        'Administrador',
+        'Jefe de cocina'
+    ]),
+    (req, res) => {
+        return res.redirect('/admin/menu/menus');
+    }
+);
+
+
+router.get(
+    '/admin-rentas',
+    authController.hasRole([
+        'Administrador',
+        'Administrador de rentas'
+    ]),
+    (req, res) => {
+        return res.redirect('/admin/salones');
+    }
+);
+
+module.exports = router;

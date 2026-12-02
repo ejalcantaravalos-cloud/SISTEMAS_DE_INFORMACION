@@ -261,9 +261,17 @@ async function menuPublico() {
   const [productos] = await db.query(`
     SELECT DISTINCT p.id, p.nombre, p.descripcion, p.precio_base AS precio,
            p.precio_base, p.imagen_url, p.favorito, p.categoria_id,
-           c.nombre AS categoria_nombre
+           c.nombre AS categoria_nombre, tp.codigo AS tipo_producto,
+           CASE WHEN tp.codigo = 'EMPAQUETADO' THEN EXISTS (
+               SELECT 1 FROM producto_empaquetado_inventario pei
+               JOIN item_inventario ii ON ii.id = pei.item_inventario_id AND ii.activo = 1
+               JOIN unidad_medida um ON um.id = ii.unidad_medida_id AND um.codigo = 'pieza'
+               JOIN v_existencia_lote e ON e.item_inventario_id = ii.id
+               WHERE pei.producto_id = p.id AND pei.cantidad_unidad = 1
+                   AND e.caducado = 0 AND e.disponible >= 1
+           ) ELSE p.disponible END AS disponible
     FROM producto p
-    JOIN tipo_producto tp ON tp.id = p.tipo_producto_id AND tp.codigo = 'PREPARADO'
+    JOIN tipo_producto tp ON tp.id = p.tipo_producto_id AND tp.codigo IN ('PREPARADO', 'EMPAQUETADO')
     JOIN menu_producto mp ON mp.producto_id = p.id
     JOIN menu m ON m.id = mp.menu_id
     LEFT JOIN categoria c ON c.id = p.categoria_id
@@ -280,12 +288,20 @@ async function menusPublicos() {
   const [filas] = await db.query(`
     SELECT m.id AS menu_id, m.nombre AS menu_nombre, m.descripcion AS menu_descripcion,
            p.id, p.nombre, p.descripcion, p.precio_base, p.imagen_url, p.favorito,
-           c.nombre AS categoria_nombre
+           c.nombre AS categoria_nombre, tp.codigo AS tipo_producto,
+           CASE WHEN tp.codigo = 'EMPAQUETADO' THEN EXISTS (
+               SELECT 1 FROM producto_empaquetado_inventario pei
+               JOIN item_inventario ii ON ii.id = pei.item_inventario_id AND ii.activo = 1
+               JOIN unidad_medida um ON um.id = ii.unidad_medida_id AND um.codigo = 'pieza'
+               JOIN v_existencia_lote e ON e.item_inventario_id = ii.id
+               WHERE pei.producto_id = p.id AND pei.cantidad_unidad = 1
+                   AND e.caducado = 0 AND e.disponible >= 1
+           ) ELSE p.disponible END AS disponible
     FROM menu m
     INNER JOIN menu_producto mp ON mp.menu_id = m.id
     INNER JOIN producto p ON p.id = mp.producto_id AND p.activo = 1
     INNER JOIN tipo_producto tp ON tp.id = p.tipo_producto_id
-      AND tp.codigo = 'PREPARADO'
+      AND tp.codigo IN ('PREPARADO', 'EMPAQUETADO')
     LEFT JOIN categoria c ON c.id = p.categoria_id
     WHERE m.activo = 1
       AND (m.inicio_vigencia IS NULL OR m.inicio_vigencia <= NOW())
@@ -315,7 +331,9 @@ async function menusPublicos() {
       precio_base: fila.precio_base,
       imagen_url: fila.imagen_url,
       favorito: fila.favorito,
-      categoria_nombre: fila.categoria_nombre
+      categoria_nombre: fila.categoria_nombre,
+      tipo_producto: fila.tipo_producto,
+      disponible: fila.disponible
     });
   }
 

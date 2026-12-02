@@ -96,6 +96,15 @@ exports.registrarRevision = async (req, res, next) => {
                 'Las observaciones son demasiado largas.'
             );
         }
+      
+        if (
+            ['MANTENIMIENTO', 'FUERA_SERVICIO']
+                .includes(resultado) && !observaciones
+                ) {
+                    return res.status(400).send(
+                    'Debes especificar el motivo del estado del inflable.'
+                    );
+                }
 
         // Registrar revisión
         await LimpiezaInflablesModel.registrar({

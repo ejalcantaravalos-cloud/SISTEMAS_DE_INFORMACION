@@ -28,19 +28,11 @@
         }
     </style>
     <link rel="stylesheet" href="/css/Avisos.css">
+    <link rel="stylesheet" href="/css/RestaurantePanel.css">
 </head>
 <body>
     <% const dinero = valor => Number(valor || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' }); %>
-    <nav class="barra py-3 no-imprimir">
-        <div class="container d-flex justify-content-between align-items-center gap-3 flex-wrap">
-            <strong><i class="bi bi-receipt-cutoff me-2"></i>ZABAVA · Cobro</strong>
-            <div class="d-flex gap-3 small">
-                <a href="/rentas">Mi caja</a>
-                <a href="/ordenes/caja">Volver a caja</a>
-                <a href="/ordenes/pedidos">Ver pedidos</a>
-            </div>
-        </div>
-    </nav>
+    <%- include('partials/RestauranteNav', { paginaRestaurante: 'cobro', modoRestaurante: 'caja' }) %>
 
     <main class="container py-4 py-md-5">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
@@ -48,9 +40,19 @@
                 <h1 class="h3 fw-bold mb-1">Pedido #<%= orden.id %></h1>
                 <p class="text-secondary mb-0">Resumen del pedido, personalizaciones y cobro.</p>
             </div>
-            <button type="button" class="btn btn-outline-secondary no-imprimir" onclick="window.print()">
-                <i class="bi bi-printer me-1"></i> Imprimir resumen
-            </button>
+            <% if (comprobante && comprobante.folio) { %>
+                <a class="btn btn-violeta no-imprimir" href="/ordenes/tickets/<%= orden.id %>">
+                    <i class="bi bi-receipt me-1"></i> Ver ticket <%= comprobante.folio %>
+                </a>
+            <% } else if (comprobante) { %>
+                <form method="POST" action="/ordenes/tickets/<%= orden.id %>/emitir" class="no-imprimir">
+                    <button class="btn btn-violeta" type="submit">Emitir ticket</button>
+                </form>
+            <% } else { %>
+                <button type="button" class="btn btn-outline-secondary no-imprimir" onclick="window.print()">
+                    <i class="bi bi-printer me-1"></i> Imprimir resumen (no es ticket)
+                </button>
+            <% } %>
         </div>
 
         <div class="row g-4">
@@ -64,7 +66,9 @@
                     </div>
                     <% if (orden.estado === 'Enviado' && !orden.reservacion_id && orden.tipo_entrega !== 'EVENTO') { %>
                         <div class="d-flex gap-2 mb-3 no-imprimir">
-                            <a class="btn btn-sm btn-outline-primary" href="/ordenes/pedidos/<%= orden.id %>/editar">Editar orden</a>
+                            <% if (Number(orden.total_pagado) === 0) { %>
+                                <a class="btn btn-sm btn-outline-primary" href="/ordenes/pedidos/<%= orden.id %>/editar">Editar orden</a>
+                            <% } %>
                             <% if ((user.roles || []).some(r => ['Cajero restaurante', 'Administrador'].includes(r))) { %>
                                 <a class="btn btn-sm btn-outline-danger" href="/restaurante/cancelaciones?pedido=<%= orden.id %>">Cancelar orden</a>
                             <% } %>
@@ -101,9 +105,6 @@
                                                         (<%= dinero(Number(m.precio_extra_unitario) * Number(m.porciones)) %> por unidad)
                                                     <% } %>
                                                 </div>
-                                            <% }) %>
-                                            <% (p.opciones || []).forEach(o => { %>
-                                                <div class="detalle-extra"><%= o.nombre %> (<%= dinero(o.ajuste) %> por unidad)</div>
                                             <% }) %>
                                             <% if (p.nota_cocina) { %>
                                                 <div class="detalle-extra"><i class="bi bi-chat-left-text me-1"></i> <%= p.nota_cocina %></div>

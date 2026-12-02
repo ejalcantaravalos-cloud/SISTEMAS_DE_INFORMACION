@@ -1,0 +1,85 @@
+<%
+    const rolesNav = typeof user !== 'undefined' && Array.isArray(user?.roles)
+        ? user.roles : [];
+    const adminNav = rolesNav.includes('Administrador');
+    const tiene = rol => adminNav || rolesNav.includes(rol);
+    const cajaNav = tiene('Cajero restaurante') || tiene('Cajero rentas');
+    const jefeNav = tiene('Jefe de cocina');
+    const cocinaNav = tiene('Cocina');
+    const meseroNav = tiene('Mesero');
+    const accesoInc = adminNav || rolesNav.some(r => ['Cajero restaurante', 'Jefe de cocina', 'Cocina', 'Mesero'].includes(r));
+    const modo = modoRestaurante || (adminNav ? 'admin' : jefeNav ? 'jefe' : cocinaNav ? 'cocina' : meseroNav ? 'mesero' : 'caja');
+    const nombreModo = { admin: 'Administración', jefe: 'Jefe de cocina', cocina: 'Cocina', mesero: 'Meseros', caja: 'Caja', rentas: 'Rentas' }[modo];
+    const inicioNav = { admin: '/admin', jefe: '/jefe-cocina', cocina: '/ordenes/cocina', mesero: '/ordenes/mesero', caja: '/ordenes/caja', rentas: '/rentas/eventos' }[modo];
+    const enPanel = ['cocina', 'mesero', 'jefe'].includes(paginaRestaurante);
+    const itemsNav = [];
+    const agregar = (clave, texto, url, icono) => itemsNav.push({ clave, texto, url, icono });
+
+    if (modo === 'caja' && cajaNav) {
+        agregar('caja', 'Nueva orden', '/ordenes/caja', 'bi-cart-plus');
+        agregar('pedidos', 'Pedidos', '/ordenes/pedidos', 'bi-list-check');
+        agregar('pendientes', 'Por cobrar', '/ordenes/pedidos/pendientes-pago', 'bi-cash-coin');
+        agregar('tickets', 'Tickets', '/ordenes/tickets', 'bi-receipt');
+    } else if (modo === 'rentas') {
+        agregar('rentas', 'Eventos', '/rentas/eventos', 'bi-calendar3');
+    } else {
+        if (modo === 'admin') {
+            agregar('admin', 'Panel', '/admin', 'bi-grid');
+            agregar('caja', 'Caja', '/ordenes/caja', 'bi-cart-plus');
+            agregar('tickets', 'Tickets', '/ordenes/tickets', 'bi-receipt');
+        }
+        if (modo === 'jefe' && jefeNav) agregar('jefe', 'Panel', '/jefe-cocina', 'bi-grid');
+        if ((modo === 'cocina' || modo === 'admin') && cocinaNav) agregar('cocina', 'Comandas', '/ordenes/cocina', 'bi-list-check');
+        if ((modo === 'mesero' || modo === 'admin') && meseroNav) agregar('mesero', 'Entregas', '/ordenes/mesero', 'bi-truck');
+    }
+    if (modo !== 'caja' && (cocinaNav || jefeNav) && modo !== 'rentas') {
+        agregar('disponibilidad', 'Disponibilidad', '/ordenes/cocina/disponibilidad', 'bi-egg-fried');
+    }
+    if (modo !== 'caja' && (cocinaNav || jefeNav || meseroNav || tiene('Cajero rentas'))) {
+        agregar('eventos', 'Eventos', enPanel ? '#panelComidaEventos' : '/ordenes/eventos-comida', 'bi-calendar-event');
+    }
+    if (accesoInc && modo !== 'rentas') agregar('incidencias', 'Incidencias', '/ordenes/incidencias', 'bi-exclamation-circle');
+%>
+<nav class="zb-nav no-imprimir" aria-label="Navegación del restaurante">
+    <div class="zb-nav-interior">
+        <a class="zb-marca" href="<%= inicioNav %>">
+            <img src="/logo.jpeg" alt="" width="38" height="38">
+            <span><strong>ZABAVA</strong><small><%= nombreModo %></small></span>
+        </a>
+        <div class="zb-nav-enlaces">
+            <% itemsNav.forEach(item => { %>
+                <a class="zb-link <%= paginaRestaurante === item.clave ? 'zb-activo' : '' %>"
+                   href="<%= item.url %>" <%- paginaRestaurante === item.clave ? 'aria-current="page"' : '' %>>
+                    <i class="bi <%= item.icono %>" aria-hidden="true"></i>
+                    <%= item.texto %>
+                    <% if (item.clave === 'eventos' && enPanel) { %>
+                        <span id="contadorEventosNav" class="zb-contador" hidden></span>
+                    <% } %>
+                    <% if (item.clave === 'incidencias' && enPanel) { %>
+                        <span id="contadorIncidenciasNav" class="zb-contador" hidden></span>
+                    <% } %>
+                </a>
+            <% }) %>
+            <% if ((modo === 'jefe' && jefeNav) || (modo === 'caja' && cajaNav)) { %>
+                <details class="zb-mas">
+                    <summary class="zb-link"><i class="bi bi-three-dots" aria-hidden="true"></i> Más</summary>
+                    <div class="zb-submenu">
+                        <% if (modo === 'jefe') { %>
+                            <a href="/admin/menu/menus">Menús</a>
+                            <a href="/admin/menu/categorias">Categorías</a>
+                            <a href="/admin/menu/productos">Platillos</a>
+                            <a href="/admin/ingredientes">Ingredientes</a>
+                            <a href="/admin/menu/empaquetados">Empaquetados</a>
+                        <% } else { %>
+                            <a href="/rentas">Mi caja y rentas</a>
+                            <% if (adminNav || rolesNav.includes('Cajero restaurante')) { %>
+                                <a href="/restaurante/cancelaciones">Cancelaciones</a>
+                            <% } %>
+                        <% } %>
+                    </div>
+                </details>
+            <% } %>
+        </div>
+        <a class="zb-link zb-salir" href="/logout"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Salir</a>
+    </div>
+</nav>

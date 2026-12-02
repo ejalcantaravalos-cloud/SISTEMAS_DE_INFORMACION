@@ -15,7 +15,9 @@ const subir = multer({
   }
 });
 
-router.use(authController.hasRole('Administrador'));
+router.use(
+    authController.hasRole(['Administrador','Jefe de cocina'])
+);
 router.get('/', PlatilloController.listarProductos);
 router.post('/', subir.single('imagen'), PlatilloController.crearProducto);
 router.post('/:id/editar', subir.single('imagen'), PlatilloController.actualizarProducto);

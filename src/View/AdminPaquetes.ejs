@@ -235,6 +235,14 @@
 </head>
 
 <body>
+<%
+    const rolesPanel = Array.isArray(user?.roles) ? user.roles : [];
+    const rutaPanel = rolesPanel.includes('Administrador')
+        ? '/admin'
+        : rolesPanel.includes('Administrador de rentas')
+            ? '/admin-rentas'
+            : '/rentas/eventos';
+%>
 
     <%
 
@@ -254,7 +262,7 @@
 
         <div class="container">
 
-            <a href="/rentas/eventos"
+            <a href="<%= rutaPanel %>"
                class="navbar-brand fw-bold">
 
                 <i class="bi bi-stars me-2"></i>
@@ -262,11 +270,11 @@
 
             </a>
 
-            <a href="/rentas/eventos"
+            <a href="<%= rutaPanel %>"
                class="btn btn-outline-light btn-sm">
 
                 <i class="bi bi-arrow-left me-2"></i>
-                Regresar a eventos
+                Regresar al panel
 
             </a>
 

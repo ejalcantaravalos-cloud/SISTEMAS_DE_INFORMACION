@@ -21,12 +21,21 @@
   </style>
 </head>
 <body>
+<%
+    // El panel de regreso depende del rol autenticado.
+    const esAdministrador = Array.isArray(user?.roles) &&
+        user.roles.includes('Administrador');
+    const rutaPanel = esAdministrador ? '/admin' : '/jefe-cocina';
+%>
+
   <nav class="barra py-3 mb-4">
     <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
       <strong><i class="bi bi-journal-text me-2"></i>Diversión y Eventos · Menús</strong>
       <div class="d-flex gap-3 small">
-        <a href="/admin">Panel</a>
+        <a href="<%= rutaPanel %>">Panel</a>
+        <a href="/ordenes/cocina/disponibilidad">Disponibilidad</a>
         <a href="/admin/menu/productos">Platillos</a>
+        <a href="/ordenes/incidencias">Reposiciones</a>
         <a href="/admin/ingredientes">Ingredientes</a>
         <a href="/admin/menu/categorias">Categorías</a>
         <a href="/menu">Menú público</a>

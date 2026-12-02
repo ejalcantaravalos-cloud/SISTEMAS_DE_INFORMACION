@@ -3,10 +3,16 @@ const express = require('express');
 const router = express.Router();
 const ordenController = require('../Controllers/OrdenController');
 const authController = require('../Controllers/AuthController');
+const comprobanteController = require('../Controllers/ComprobanteController');
 
 // En tu base de datos el nombre es "Cajero restaurante", NO "Cajero".
 // Administrador también puede entrar para hacer pruebas.
 const caja = authController.hasRole(['Cajero restaurante', 'Cajero rentas', 'Administrador']);
+
+// Tickets e historial de compras
+router.get('/tickets', caja, comprobanteController.listar);
+router.get('/tickets/:id', caja, comprobanteController.mostrar);
+router.post('/tickets/:id/emitir', caja, comprobanteController.emitir);
 
 router.get('/caja', caja, ordenController.mostrarCaja);
 router.get('/pedidos', caja, ordenController.listarPedidos);
@@ -25,5 +31,7 @@ router.post('/estado/:id',
     authController.hasRole(['Cocina', 'Mesero', 'Administrador']),
     ordenController.actualizarEstado
 );
+
+router.use('/incidencias', require('./IncidenciaRouter'));
 
 module.exports = router;

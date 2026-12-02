@@ -30,20 +30,26 @@
         .form-check-input:checked { background-color: #9062db; border-color: #9062db; }
         .panel-cancelaciones .nav-link.active { background: #9062db; color: white; }
     </style>
+    <link rel="stylesheet" href="/css/RestaurantePanel.css">
 </head>
 
 <body>
 
     <!-- NAVEGACIÓN -->
 
+    <% if (area === 'restaurante') { %>
+        <%- include('partials/RestauranteNav', { paginaRestaurante: 'cancelaciones', modoRestaurante: 'caja' }) %>
+    <% } else { %>
     <nav class="navbar navbar-dark" style="background:#9062db;">
         <div class="container">
             <a class="navbar-brand fw-bold" href="<%= regreso %>"> ZABAVA</a>
+            <% if (area === 'restaurante') { %><a class="btn btn-outline-light btn-sm" href="/ordenes/incidencias">Devoluciones</a><% } %>
             <a class="btn btn-outline-light btn-sm" href="<%= regreso %>">
                 <i class="bi bi-arrow-left me-1"></i> Regresar al menú
             </a>
         </div>
     </nav>
+    <% } %>
 
     <main class="container py-5">
         <header class="mb-4">

@@ -17,4 +17,8 @@ router.post('/cocina/:id/completar', accesoCocina, seguimientoController.complet
 router.get('/mesero', accesoMesero, seguimientoController.mostrarMesero);
 router.post('/mesero/:id/entregar', accesoMesero, seguimientoController.entregarPedido);
 
+router.use('/cocina/disponibilidad', require('./DisponibilidadRouter'));
+
+router.use('/eventos-comida', require('./ComidaEventoRouter'));
+
 module.exports = router;

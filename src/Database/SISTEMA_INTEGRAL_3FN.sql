@@ -1,5 +1,4 @@
 -- Active: 1787261648708@@localhost@3307@EventosyRenta
-
 -- =====================================
 -- 01_PERSONAS
 -- =====================================
@@ -105,6 +104,10 @@ CREATE TABLE IF NOT EXISTS `producto` (
   CHECK (precio_base >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+ALTER TABLE producto
+    ADD COLUMN disponible TINYINT(1) NOT NULL DEFAULT 1 AFTER activo,
+    ADD CONSTRAINT chk_producto_disponible CHECK (disponible IN (0, 1));
+
 CREATE TABLE IF NOT EXISTS `menu` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `nombre` VARCHAR(120) NOT NULL,
@@ -122,32 +125,6 @@ CREATE TABLE IF NOT EXISTS `menu_producto` (
   PRIMARY KEY (`menu_id`, `producto_id`),
   FOREIGN KEY (`menu_id`) REFERENCES `menu`(`id`) ON DELETE CASCADE,
   FOREIGN KEY (`producto_id`) REFERENCES `producto`(`id`) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `grupo_Preferencia` (
-  `id` INT NOT NULL AUTO_INCREMENT,
-  `nombre` VARCHAR(100) NOT NULL,
-  `tipo_seleccion` ENUM('UNICO','MULTIPLE') NOT NULL DEFAULT 'UNICO',
-  `requerido` BOOLEAN NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `Preferencia` (
-  `id` INT NOT NULL AUTO_INCREMENT,
-  `grupo_Preferencia_id` INT NOT NULL,
-  `nombre` VARCHAR(100) NOT NULL,
-  `ajuste_precio` DECIMAL(12,2) NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY (`grupo_Preferencia_id`, `nombre`),
-  FOREIGN KEY (`grupo_Preferencia_id`) REFERENCES `grupo_Preferencia`(`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `producto_grupo_Preferencia` (
-  `producto_id` INT NOT NULL,
-  `grupo_Preferencia_id` INT NOT NULL,
-  PRIMARY KEY (`producto_id`, `grupo_Preferencia_id`),
-  FOREIGN KEY (`producto_id`) REFERENCES `producto`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`grupo_Preferencia_id`) REFERENCES `grupo_Preferencia`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =====================================
@@ -642,38 +619,7 @@ CREATE TABLE IF NOT EXISTS `ficha_entrega` (
   CHECK (numero > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `carrito` (
-  `id` INT NOT NULL AUTO_INCREMENT,
-  `usuario_id` INT NOT NULL,
-  `producto_id` INT NOT NULL,
-  `cantidad` INT NOT NULL DEFAULT 1,
-  `nota_cocina` TEXT,
-  PRIMARY KEY (`id`),
-  FOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`producto_id`) REFERENCES `producto`(`id`) ON DELETE RESTRICT,
-  CHECK (cantidad > 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `carrito_opcion` (
-  `carrito_id` INT NOT NULL,
-  `opcion_id` INT NOT NULL,
-  PRIMARY KEY (`carrito_id`, `opcion_id`),
-  FOREIGN KEY (`carrito_id`) REFERENCES `carrito`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`opcion_id`) REFERENCES `Preferencia`(`id`) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `carrito_ingrediente` (
-  `id` INT NOT NULL AUTO_INCREMENT,
-  `carrito_id` INT NOT NULL,
-  `platillo_ingrediente_id` INT NOT NULL,
-  `accion` ENUM('QUITAR','EXTRA') NOT NULL,
-  `porciones` INT NOT NULL DEFAULT 1,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY (`carrito_id`, `platillo_ingrediente_id`, `accion`),
-  FOREIGN KEY (`carrito_id`) REFERENCES `carrito`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`platillo_ingrediente_id`) REFERENCES `platillo_ingrediente`(`id`) ON DELETE RESTRICT,
-  CHECK (porciones > 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `pedido` (
   `id` INT NOT NULL AUTO_INCREMENT,
@@ -711,16 +657,6 @@ CREATE TABLE IF NOT EXISTS `detalle_pedido` (
   CHECK (precio_unitario >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `detalle_pedido_opcion` (
-  `id` INT NOT NULL AUTO_INCREMENT,
-  `detalle_pedido_id` INT NOT NULL,
-  `preferencia_id` INT,
-  `nombre_opcion_historico` VARCHAR(100) NOT NULL,
-  `ajuste_precio_unitario` DECIMAL(12,2) NOT NULL,
-  PRIMARY KEY (`id`),
-  FOREIGN KEY (`detalle_pedido_id`) REFERENCES `detalle_pedido`(`id`) ON DELETE CASCADE,
-  FOREIGN KEY (`preferencia_id`) REFERENCES `Preferencia`(`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `detalle_pedido_ingrediente` (
   `id` INT NOT NULL AUTO_INCREMENT,
@@ -768,6 +704,67 @@ CREATE TABLE IF NOT EXISTS `movimiento_inventario` (
   CHECK (cantidad > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+
+CREATE TABLE IF NOT EXISTS `incidencia_pedido` (
+    `id` INT NOT NULL AUTO_INCREMENT,
+    `detalle_pedido_id` INT NOT NULL,
+    `usuario_id` INT NOT NULL,
+    `cantidad_afectada` INT NOT NULL,
+    `motivo` TEXT NOT NULL,
+
+    `estado` ENUM(
+        'PENDIENTE',
+        'EN_ATENCION',
+        'RESUELTA'
+    ) NOT NULL DEFAULT 'PENDIENTE',
+
+    `resolucion` ENUM(
+        'REPOSICION',
+        'DEVOLUCION',
+        'SIN_COMPENSACION'
+    ) DEFAULT NULL,
+
+    `observaciones_resolucion` TEXT,
+
+    `fecha_registro` DATETIME NOT NULL
+        DEFAULT CURRENT_TIMESTAMP,
+
+    `fecha_resolucion` DATETIME,
+    `usuario_resolucion_id` INT,
+
+    PRIMARY KEY (`id`),
+
+    FOREIGN KEY (`detalle_pedido_id`)
+        REFERENCES `detalle_pedido`(`id`)
+        ON DELETE RESTRICT,
+
+    FOREIGN KEY (`usuario_id`)
+        REFERENCES `usuarios`(`id`)
+        ON DELETE RESTRICT,
+
+    FOREIGN KEY (`usuario_resolucion_id`)
+        REFERENCES `usuarios`(`id`)
+        ON DELETE RESTRICT,
+
+    CHECK (`cantidad_afectada` > 0)
+
+) ENGINE=InnoDB
+DEFAULT CHARSET=utf8mb4
+COLLATE=utf8mb4_unicode_ci;
+
+
+ALTER TABLE `solicitud_devolucion`
+
+ADD COLUMN `incidencia_pedido_id` INT NULL
+AFTER `cancelacion_id`,
+
+ADD CONSTRAINT `fk_solicitud_incidencia`
+FOREIGN KEY (`incidencia_pedido_id`)
+REFERENCES `incidencia_pedido`(`id`)
+ON DELETE RESTRICT,
+
+ADD CONSTRAINT `uq_solicitud_incidencia`
+UNIQUE (`incidencia_pedido_id`);
 -- =====================================
 -- 07_CONTROL_RENTAS
 -- =====================================
@@ -1222,6 +1219,17 @@ CREATE TABLE IF NOT EXISTS `comprobante` (
 
 -- DATOS FIJOS DE CATALOGOS
 INSERT IGNORE INTO `rol` (`nombre`, `descripcion`) VALUES ('Administrador','Administracion general'),('Cajero restaurante','Captura pedidos y cobros'),('Cajero rentas','Rentas y pagos'),('Cocina','Preparacion de pedidos'),('Mesero','Entrega de comandas'),('Limpieza','Inspecciones y limpieza'),('Aspirante','Sin permisos operativos');
+
+INSERT IGNORE INTO rol (nombre, descripcion)
+VALUES
+(
+    'Jefe de cocina',
+    'Administracion de menus, platillos e ingredientes'
+),
+(
+    'Administrador de rentas',
+    'Administracion de salones, inflables y paquetes'
+);
 INSERT IGNORE INTO `area_servicio` (`codigo`, `nombre`) VALUES ('RESTAURANTE','Restaurante'),('SALON','Salones'),('INFLABLE','Juegos inflables');
 INSERT IGNORE INTO `tipo_producto` (`codigo`, `nombre`) VALUES ('PREPARADO','Platillo preparado'),('EMPAQUETADO','Producto empaquetado');
 INSERT IGNORE INTO `tipo_ingrediente` (`codigo`, `nombre`) VALUES ('FIJO','Ingrediente fijo'),('REMOVIBLE','Ingrediente que puede quitarse'),('EXTRA','Porcion adicional con costo');

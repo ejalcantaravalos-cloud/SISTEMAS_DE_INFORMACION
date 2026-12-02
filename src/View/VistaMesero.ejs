@@ -7,8 +7,8 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
         body { background:#f6f8fb; color:#283149; }
-        .cabecera { background:linear-gradient(115deg,#1c5670,#3e7d91); border-radius:20px; padding:25px 30px; color:#fff; }
-        .cabecera p { color:#d9f2f7; }
+        .cabecera { background:linear-gradient(125deg,#302458,#6753a5); border-radius:20px; padding:25px 30px; color:#fff; }
+        .cabecera p { color:#e6e0fc; }
         .estadistica { border:1px solid #e1e8ee; border-radius:15px; background:#fff; padding:18px; }
         .estadistica .numero { font-size:2rem; font-weight:800; line-height:1.15; }
         .entrega { border:1px solid #dce7ec; border-top:5px solid #239a87; border-radius:18px; overflow:hidden; box-shadow:0 6px 20px rgba(32,68,83,.06); }
@@ -29,8 +29,11 @@
         @media print { .no-imprimir { display:none!important; } body { background:#fff; } .entrega { break-inside:avoid; box-shadow:none; } }
     </style>
     <link rel="stylesheet" href="/css/Avisos.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/RestaurantePanel.css">
 </head>
 <body>
+<%- include('partials/RestauranteNav', { paginaRestaurante: 'mesero', modoRestaurante: 'mesero' }) %>
 <%
     const lista = Array.isArray(pedidos) ? pedidos : [];
     const listos = lista.filter(p => p.estado === 'Listo para entregar');
@@ -43,100 +46,117 @@
             <h1 class="h2 fw-bold mb-1">Panel de meseros</h1>
             <p class="mb-0">Pedidos listos para llevar a la mesa o entregar al cliente.</p>
         </div>
-        <div class="d-flex gap-2 no-imprimir">
-            <a href="/ordenes/mesero" class="btn btn-light btn-sm">Actualizar</a>
-            <button class="btn btn-outline-light btn-sm" type="button" onclick="window.print()">Imprimir</button>
-              <li class="nav-item"><a class="nav-link text-warning" href="/logout"><i class="bi bi-box-arrow-right me-1"></i> Salir</a></li>
+        <div class="d-flex flex-wrap gap-2 no-imprimir">
+            <button type="button" class="btn btn-outline-light btn-sm" data-actualizar-panel>Actualizar</button>
+           
         </div>
     </header>
 
-    <section class="row g-3 mb-4" aria-label="Resumen de entregas">
-        <div class="col-sm-6"><div class="estadistica"><div class="text-muted small">Listos para entregar</div><div class="numero text-success"><%= listos.length %></div></div></div>
-        <div class="col-sm-6"><div class="estadistica"><div class="text-muted small">Entregados hoy</div><div class="numero text-secondary"><%= entregados.length %></div></div></div>
-    </section>
+    <%- include('partials/PendientesIncidencias', { panelIncidencias: 'mesero' }) %>
 
-    <section aria-labelledby="listosTitulo">
-        <div class="d-flex flex-wrap align-items-center justify-content-between mb-3 gap-2">
-            <h2 id="listosTitulo" class="h5 fw-bold mb-0">Pedidos esperando entrega</h2>
-            <span class="etiqueta etiqueta-listo"><%= listos.length %> pendiente(s)</span>
-        </div>
-        <% if (!listos.length) { %>
-            <div class="vacio mb-4"><div class="h4 mb-2">✓ Todo entregado</div>No hay pedidos listos pendientes de entrega.</div>
-        <% } else { %>
-            <div class="row g-3 mb-4">
-                <% listos.forEach(p => { %>
-                    <div class="col-lg-6 col-xxl-4">
-                        <article class="card entrega h-100">
-                            <div class="card-header d-flex align-items-start justify-content-between gap-2">
-                                <div>
-                                    <div class="pedido-numero">Pedido #<%= p.id %></div>
-                                    <div class="small text-muted">Registrado: <%= p.fecha_texto || 'Sin fecha' %></div>
-                                </div>
-                                <span class="etiqueta etiqueta-listo">Listo</span>
-                            </div>
-                            <div class="card-body d-flex flex-column">
-                                <div class="mb-3">
-                                    <div class="h5 fw-bold mb-1"><%= p.numero_mesa ? 'Mesa ' + p.numero_mesa : p.tipo_texto %></div>
-                                    <div><strong>Cliente:</strong> <%= p.cliente_nombre %></div>
-                                </div>
-                                <h3 class="h6 fw-bold">Verificar productos</h3>
-                                <% if (p.detalles.length === 0) { %><p class="small text-muted">No hay productos en el pedido.</p><% } %>
-                                <% p.detalles.forEach(d => { %>
-                                    <div class="producto">
-                                        <strong><%= d.cantidad %> × <%= d.nombre %></strong>
-                                        <% d.modificaciones.forEach(m => { %>
-                                            <% if (m.accion === 'QUITADO') { %>
-                                                <div class="cambio">− Sin <%= m.nombre %></div>
-                                            <% } else if (m.accion === 'EXTRA') { %>
-                                                <div class="cambio">+ <%= m.nombre %> extra × <%= m.porciones %></div>
-                                            <% } %>
-                                        <% }) %>
-                                        <% d.opciones.forEach(o => { %><div class="cambio">• <%= o.nombre %></div><% }) %>
-                                        <% if (d.nota_cocina) { %><div class="cambio"><strong>Nota:</strong> <%= d.nota_cocina %></div><% } %>
-                                    </div>
-                                <% }) %>
-                                <% if (p.nota) { %><div class="nota small mt-3"><strong>Observaciones:</strong> <%= p.nota %></div><% } %>
-                                <div class="mt-auto pt-3 no-imprimir">
-                                    <form action="/ordenes/mesero/<%= p.id %>/entregar" method="POST" onsubmit="return confirm('¿Ya entregaste el pedido #<%= p.id %> al cliente?')">
-                                        <button type="submit" class="btn btn-entregar w-100 py-2">✓ Confirmar entrega</button>
-                                    </form>
-                                </div>
-                            </div>
-                        </article>
+    <div class="zb-tablero">
+        <section class="zb-columna" aria-labelledby="tituloRestaurante">
+            <div class="zb-columna-titulo">
+                <i class="bi bi-shop" aria-hidden="true"></i>
+                <h2 id="tituloRestaurante">Restaurante</h2>
+                <span id="contadorComandas" class="zb-contador ms-auto"><%= listos.length %></span>
+            </div>
+            <p id="estadoComandas" class="zb-estado" role="status">Actualización automática cada 15 segundos.</p>
+            <div id="restauranteComandas" data-ruta="/ordenes/mesero" data-pendientes="<%= listos.length %>">
+                <section class="row g-3 mb-4" aria-label="Resumen de entregas">
+                    <div class="col-sm-6"><div class="estadistica"><div class="text-muted small">Listos para entregar</div><div class="numero text-success"><%= listos.length %></div></div></div>
+                    <div class="col-sm-6"><div class="estadistica"><div class="text-muted small">Entregados hoy</div><div class="numero text-secondary"><%= entregados.length %></div></div></div>
+                </section>
+
+                <section aria-labelledby="listosTitulo">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between mb-3 gap-2">
+                        <h2 id="listosTitulo" class="h5 fw-bold mb-0">Pedidos esperando entrega</h2>
+                        <span class="etiqueta etiqueta-listo"><%= listos.length %> pendiente(s)</span>
                     </div>
-                <% }) %>
-            </div>
-        <% } %>
-    </section>
-
-    <section aria-labelledby="historialTitulo" class="mt-4">
-        <h2 id="historialTitulo" class="h5 fw-bold mb-3">Entregados hoy</h2>
-        <% if (!entregados.length) { %>
-            <p class="text-muted small">Todavía no hay entregas completadas hoy.</p>
-        <% } else { %>
-            <div class="historial overflow-hidden">
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light"><tr><th class="ps-3">Pedido</th><th>Ubicación</th><th>Cliente</th><th>Hora de entrega</th><th class="text-end pe-3">Estado</th></tr></thead>
-                        <tbody>
-                            <% entregados.forEach(p => { %>
-                                <tr>
-                                    <td class="ps-3 fw-semibold">#<%= p.id %></td>
-                                    <td><%= p.numero_mesa ? 'Mesa ' + p.numero_mesa : p.tipo_texto %></td>
-                                    <td><%= p.cliente_nombre %></td>
-                                    <td><%= p.entrega_texto || 'Sin hora' %></td>
-                                    <td class="text-end pe-3"><span class="etiqueta etiqueta-entregado">Entregado</span></td>
-                                </tr>
+                    <% if (!listos.length) { %>
+                        <div class="vacio mb-4"><div class="h4 mb-2">✓ Todo entregado</div>No hay pedidos listos pendientes de entrega.</div>
+                    <% } else { %>
+                        <div class="row g-3 mb-4">
+                            <% listos.forEach(p => { %>
+                                <div class="col-12 col-xxl-6">
+                                    <article class="card entrega h-100">
+                                        <div class="card-header d-flex align-items-start justify-content-between gap-2">
+                                            <div>
+                                                <div class="pedido-numero">Pedido #<%= p.id %></div>
+                                                <div class="small text-muted">Registrado: <%= p.fecha_texto || 'Sin fecha' %></div>
+                                            </div>
+                                            <span class="etiqueta etiqueta-listo">Listo</span>
+                                        </div>
+                                        <div class="card-body d-flex flex-column">
+                                            <div class="mb-3">
+                                                <div class="h5 fw-bold mb-1"><%= p.numero_mesa ? 'Identificador de mesa: ' + p.numero_mesa : p.tipo_texto %></div>
+                                                <div><strong>Cliente:</strong> <%= p.cliente_nombre %></div>
+                                            </div>
+                                            <h3 class="h6 fw-bold">Verificar productos</h3>
+                                            <% if (p.detalles.length === 0) { %><p class="small text-muted">No hay productos en el pedido.</p><% } %>
+                                            <% p.detalles.forEach(d => { %>
+                                                <div class="producto">
+                                                    <strong><%= d.cantidad %> × <%= d.nombre %></strong>
+                                                    <% if (d.tipo_producto === 'EMPAQUETADO') { %>
+                                                        <span class="badge text-bg-light border">Entrega directa</span>
+                                                    <% } %>
+                                                    <% d.modificaciones.forEach(m => { %>
+                                                        <% if (m.accion === 'QUITADO') { %>
+                                                            <div class="cambio">− Sin <%= m.nombre %></div>
+                                                        <% } else if (m.accion === 'EXTRA') { %>
+                                                            <div class="cambio">+ <%= m.nombre %> extra × <%= m.porciones %></div>
+                                                        <% } %>
+                                                    <% }) %>
+                                                    <% if (d.nota_cocina) { %><div class="cambio"><strong>Nota:</strong> <%= d.nota_cocina %></div><% } %>
+                                                </div>
+                                            <% }) %>
+                                            <% if (p.nota) { %><div class="nota small mt-3"><strong>Observaciones:</strong> <%= p.nota %></div><% } %>
+                                            <div class="mt-auto pt-3 no-imprimir">
+                                                <form action="/ordenes/mesero/<%= p.id %>/entregar" method="POST" onsubmit="return confirm('¿Ya entregaste el pedido #<%= p.id %> al cliente?')">
+                                                    <button type="submit" class="btn btn-entregar w-100 py-2">✓ Confirmar entrega</button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    </article>
+                                </div>
                             <% }) %>
-                        </tbody>
-                    </table>
-                </div>
+                        </div>
+                    <% } %>
+                </section>
+
+                <section aria-labelledby="historialTitulo" class="mt-4">
+                    <h2 id="historialTitulo" class="h5 fw-bold mb-3">Entregados hoy</h2>
+                    <% if (!entregados.length) { %>
+                        <p class="text-muted small">Todavía no hay entregas completadas hoy.</p>
+                    <% } else { %>
+                        <div class="historial overflow-hidden">
+                            <div class="table-responsive">
+                                <table class="table table-hover align-middle mb-0">
+                                    <thead class="table-light"><tr><th class="ps-3">Pedido</th><th>Ubicación</th><th>Cliente</th><th>Hora de entrega</th><th class="text-end pe-3">Estado</th></tr></thead>
+                                    <tbody>
+                                        <% entregados.forEach(p => { %>
+                                            <tr>
+                                                <td class="ps-3 fw-semibold">#<%= p.id %></td>
+                                                <td><%= p.numero_mesa ? 'Mesa ' + p.numero_mesa : p.tipo_texto %></td>
+                                                <td><%= p.cliente_nombre %></td>
+                                                <td><%= p.entrega_texto || 'Sin hora' %></td>
+                                                <td class="text-end pe-3"><span class="etiqueta etiqueta-entregado">Entregado</span> <% if (p.tipo_entrega !== 'EVENTO') { %><a href="/ordenes/incidencias/<%= p.id %>" class="btn btn-outline-warning btn-sm ms-2">Reportar problema</a><% } %></td>
+                                            </tr>
+                                        <% }) %>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    <% } %>
+                </section>
             </div>
-        <% } %>
-    </section>
-    <p class="text-muted small mt-4 no-imprimir">Pulsa “Actualizar” para ver los nuevos pedidos que cocina haya terminado.</p>
+        </section>
+        <%- include('partials/PanelComidaEventos') %>
+    </div>
+
 </main>
-<%- include('partials/Aviso') %>
+<%- include('partials/Aviso', { avisoDinamico: true }) %>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/js/RestaurantePanel.js" defer></script>
 </body>
 </html>

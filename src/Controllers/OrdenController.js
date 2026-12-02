@@ -1,10 +1,12 @@
 'use strict';
 
 const OrdenModel = require('../models/OrdenModel');
+const Comprobante = require('../models/ComprobanteModel');
 const Avisos = require('../utils/Avisos');
+const Fecha = require('../utils/FechaRestaurante');
 
 const mensajes = {
-    orden_enviada: 'Orden enviada correctamente a cocina.',
+    orden_enviada: 'Orden registrada correctamente.',
     orden_modificada: 'Orden modificada correctamente.',
     pago_registrado: 'El pago quedó registrado correctamente.',
     turno_abierto: 'Turno de caja abierto correctamente.',
@@ -84,12 +86,14 @@ exports.modificarOrden = async (req, res) => {
 
 // GET: listado de pedidos con componentes de cocina.
 exports.listarPedidos = async (req, res) => {
+    const fechas = Fecha.filtro(req.query.fecha);
+    const activos = req.query.alcance === 'activos';
     try {
-        const pedidos = await OrdenModel.listarPedidos();
-        return res.render('PedidoRegistro', { user: req.user, pedidos, ...Avisos.obtener(req, mensajes) });
+        const pedidos = await OrdenModel.listarPedidos(fechas, activos);
+        return res.render('PedidoRegistro', { user: req.user, pedidos, fechas, activos, ...Avisos.obtener(req, mensajes) });
     } catch (error) {
         console.error('Error al listar pedidos:', error);
-        return res.status(500).render('PedidoRegistro', { user: req.user, pedidos: [], aviso: 'No se pudieron consultar los pedidos.', tipoAviso: 'error' });
+        return res.status(500).render('PedidoRegistro', { user: req.user, pedidos: [], fechas, activos, aviso: 'No se pudieron consultar los pedidos.', tipoAviso: 'error' });
     }
 };
 
@@ -123,9 +127,21 @@ exports.mostrarCobro = async (req, res) => {
         const datos = await OrdenModel.obtenerOrdenParaCobro(
             req.params.id, req.user.id
         );
+        let comprobante = null;
+
+        if (Number(datos.orden.total_pagado) > 0 && Number(datos.orden.saldo_pendiente) === 0) {
+            try {
+                comprobante = await Comprobante.buscarPedido(req.user, req.params.id);
+            } catch (error) {
+                // Los pedidos de eventos todavía no generan este ticket.
+                if (error.status !== 404) throw error;
+            }
+        }
+
         return res.render('cobro', {
             user: req.user,
             ...datos,
+            comprobante,
             ...Avisos.obtener(req, mensajes)
         });
     } catch (error) {
@@ -194,7 +210,7 @@ exports.actualizarEstado = async (req, res) => {
             return res.status(400).json({ error: 'Estado no permitido.' });
         }
 
-        await OrdenModel.actualizarEstado(req.params.id, nuevoEstado, req.body.version);
+        await OrdenModel.actualizarEstado(req.params.id, nuevoEstado, req.body.version, req.user.id);
         return res.json({ ok: true, estado: nuevoEstado });
     } catch (error) {
         return responderError(error, res);

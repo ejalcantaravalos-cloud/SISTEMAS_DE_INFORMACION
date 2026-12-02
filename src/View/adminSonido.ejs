@@ -172,6 +172,13 @@
 </head>
 
 <body>
+<%
+    // El panel de regreso depende del rol autenticado.
+    const esAdministrador = Array.isArray(user?.roles) &&
+        user.roles.includes('Administrador');
+    const rutaPanel = esAdministrador ? '/admin' : '/admin-rentas';
+%>
+
 
 
     <nav class="navbar navbar-dark">
@@ -195,7 +202,7 @@
 
             </a>
 
-             <a href="/admin"> <i class="bi bi-arrow-left me-1"></i>Panel</a> 
+             <a href="<%= rutaPanel %>"> <i class="bi bi-arrow-left me-1"></i>Panel</a> 
 
         </div>
 

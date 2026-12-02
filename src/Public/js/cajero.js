@@ -29,13 +29,43 @@
                 throw new Error('Producto inválido');
             }
             catalogo.set(Number(producto.id), producto);
-            boton.addEventListener('click', () => abrirPersonalizacion(producto));
+            boton.dataset.productoId = producto.id;
+            boton.addEventListener('click', () => {
+                if (guardando) return;
+                if (producto.tipo_producto === 'EMPAQUETADO') {
+                    agregarEmpaquetado(producto);
+                } else {
+                    abrirPersonalizacion(producto);
+                }
+            });
         } catch (error) {
             console.error('No se pudo cargar el platillo:', error);
             boton.disabled = true;
             boton.textContent = 'Producto no disponible';
         }
     });
+
+    // ========================================================
+    // EMPAQUETADOS: AGREGAR SIN FORMULARIO DE INGREDIENTES
+    // ========================================================
+    function agregarEmpaquetado(producto) {
+        const id = Number(producto.id);
+        const linea = carrito.find(l => l.id === id);
+        const cantidad = carrito.filter(l => l.id === id)
+            .reduce((total, l) => total + l.cantidad, 0);
+        if (!edicion && cantidad >= Number(producto.piezas_disponibles)) {
+            return mostrarAviso('danger', 'No hay más piezas disponibles según el catálogo. Actualiza si hubo nuevas entradas.');
+        }
+        if (linea && linea.cantidad >= 99) {
+            return mostrarAviso('danger', 'Máximo 99 piezas por renglón.');
+        }
+        if (linea) {
+            linea.cantidad++;
+        } else {
+            carrito.push({ id, cantidad: 1, modificaciones: [], nota_cocina: '' });
+        }
+        renderizarCarrito();
+    }
 
     function porcionExtra(ingrediente, modificaciones) {
         const elegido = modificaciones.find(m =>
@@ -46,6 +76,10 @@
     }
 
     function abrirPersonalizacion(producto, indice = -1) {
+        if (producto.tipo_producto === 'PREPARADO' && Number(producto.disponible) !== 1) {
+            return mostrarAviso('danger', 'Este platillo está agotado. Retíralo del pedido si necesitas editarlo.');
+        }
+
         productoActual = producto;
         indiceEdicion = indice;
         const anterior = indice >= 0 ? carrito[indice] : null;
@@ -218,12 +252,16 @@
             div.innerHTML = `<div class="d-flex justify-content-between gap-2">
                 <div class="flex-grow-1">
                     <strong class="small">${esc(linea.cantidad)} × ${esc(producto.nombre)}</strong>
+                    ${producto.tipo_producto === 'PREPARADO' && Number(producto.disponible) !== 1 ? '<div class="small text-danger fw-semibold">Agotado: retira este platillo para guardar los cambios.</div>' : ''}
                     <div class="small text-success fw-semibold">${moneda(precio * linea.cantidad)}</div>
                     ${cambios.length ? `<div class="small texto-suave">${esc(cambios.join(' · '))}</div>` : ''}
                     ${linea.nota_cocina ? `<div class="small texto-suave">Nota: ${esc(linea.nota_cocina)}</div>` : ''}
                 </div>
                 <div class="d-flex flex-column align-items-end gap-1">
-                    <button class="btn btn-sm btn-outline-secondary btn-editar-item" data-indice="${indice}" type="button" aria-label="Editar platillo"><i class="bi bi-pencil"></i></button>
+                    ${producto.tipo_producto === 'EMPAQUETADO' ? `
+                        <button class="btn btn-sm btn-outline-secondary btn-cantidad" data-indice="${indice}" data-cambio="1" type="button" aria-label="Agregar pieza">+</button>
+                        <button class="btn btn-sm btn-outline-secondary btn-cantidad" data-indice="${indice}" data-cambio="-1" type="button" aria-label="Quitar pieza">−</button>
+                    ` : `<button class="btn btn-sm btn-outline-secondary btn-editar-item" data-indice="${indice}" type="button" aria-label="Editar platillo"><i class="bi bi-pencil"></i></button>`}
                     <button class="btn btn-sm btn-outline-danger btn-quitar-item" data-indice="${indice}" type="button" aria-label="Quitar platillo"><i class="bi bi-trash"></i></button>
                 </div>
             </div>`;
@@ -235,6 +273,25 @@
     }
 
     $('listaProductos').addEventListener('click', e => {
+        if (guardando) return;
+        const cantidad = e.target.closest('.btn-cantidad');
+        if (cantidad) {
+            const indice = Number(cantidad.dataset.indice);
+            const linea = carrito[indice];
+            if (!linea) return;
+            const nueva = linea.cantidad + Number(cantidad.dataset.cambio);
+            if (nueva > 99) return mostrarAviso('danger', 'Máximo 99 piezas por renglón.');
+            const producto = catalogo.get(linea.id);
+            const otras = carrito.filter((l, i) => i !== indice && l.id === linea.id)
+                .reduce((total, l) => total + l.cantidad, 0);
+            if (!edicion && nueva > linea.cantidad && nueva + otras > Number(producto?.piezas_disponibles)) {
+                return mostrarAviso('danger', 'No hay más piezas disponibles según el catálogo.');
+            }
+            if (nueva <= 0) carrito.splice(indice, 1);
+            else linea.cantidad = nueva;
+            renderizarCarrito();
+            return;
+        }
         const editar = e.target.closest('.btn-editar-item');
         const quitar = e.target.closest('.btn-quitar-item');
         if (!editar && !quitar) return;
@@ -265,15 +322,32 @@
     }
     actualizarMesa();
 
-    $('buscarPlatillo').addEventListener('input', e => {
-        const filtro = e.target.value.trim().toLocaleLowerCase('es-MX');
+    // ========================================================
+    // BÚSQUEDA Y FILTROS DEL CATÁLOGO
+    // ========================================================
+    let tipoFiltro = 'TODOS';
+    function filtrarCatalogo() {
+        const filtro = $('buscarPlatillo').value.trim().toLocaleLowerCase('es-MX');
         let encontrados = 0;
         document.querySelectorAll('.producto-columna').forEach(col => {
-            const visible = col.dataset.busqueda.includes(filtro);
+            const coincideTipo = tipoFiltro === 'TODOS' ||
+                (tipoFiltro === 'FAVORITOS' ? col.dataset.favorito === '1' : col.dataset.tipo === tipoFiltro);
+            const visible = coincideTipo && col.dataset.busqueda.includes(filtro);
             col.classList.toggle('d-none', !visible);
             if (visible) encontrados++;
         });
-        $('sinCoincidencias').classList.toggle('d-none', encontrados > 0 || filtro === '');
+        $('sinCoincidencias').classList.toggle('d-none', encontrados > 0 || (filtro === '' && tipoFiltro === 'TODOS'));
+    }
+    $('buscarPlatillo').addEventListener('input', filtrarCatalogo);
+    $('filtrosProductos').addEventListener('click', e => {
+        const boton = e.target.closest('[data-filtro]');
+        if (!boton) return;
+        tipoFiltro = boton.dataset.filtro;
+        $('filtrosProductos').querySelectorAll('button').forEach(b => {
+            b.classList.toggle('btn-morado', b === boton);
+            b.classList.toggle('btn-outline-secondary', b !== boton);
+        });
+        filtrarCatalogo();
     });
 
     $('formOrden').addEventListener('submit', async evento => {
@@ -306,6 +380,20 @@
                 return;
             }
             mostrarAviso('success', `¡Orden #${datos.pedido_id} registrada! Total: ${moneda(aCentavos(datos.total))}.`, datos.pedido_id);
+            // Actualizar la estimación local; el servidor vuelve a validar cada venta.
+            for (const linea of carrito) {
+                const producto = catalogo.get(linea.id);
+                if (producto?.tipo_producto !== 'EMPAQUETADO') continue;
+                producto.piezas_disponibles = Math.max(0,
+                    Number(producto.piezas_disponibles) - linea.cantidad);
+            }
+            document.querySelectorAll('.btn-agregar').forEach(btn => {
+                const producto = catalogo.get(Number(btn.dataset.productoId));
+                if (producto?.tipo_producto !== 'EMPAQUETADO') return;
+                btn.disabled = Number(producto.piezas_disponibles) < 1;
+                const etiqueta = btn.parentElement.querySelector('.stock-empaquetado');
+                if (etiqueta) etiqueta.textContent = `Entrega directa · ${producto.piezas_disponibles} disponibles (estimado)`;
+            });
             carrito.splice(0);
             $('formOrden').reset();
             actualizarMesa();

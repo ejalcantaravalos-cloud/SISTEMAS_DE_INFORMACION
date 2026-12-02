@@ -74,7 +74,7 @@
         <div>
           <p class="text-uppercase small fw-semibold mb-2" style="letter-spacing:.13em;opacity:.85">Diversion y Eventos · Restaurante</p>
           <h1 class="display-6 fw-bold mb-2">Nuestros menús</h1>
-          <p class="mb-0 opacity-75">Descubre los platillos que tenemos para ti.</p>
+          <p class="mb-0 opacity-75">Descubre los productos que tenemos para ti.</p>
         </div>
         <a href="/" class="btn btn-outline-light btn-sm">← Volver al inicio</a>
       </div>
@@ -84,7 +84,7 @@
   <main class="container pb-5">
     <% if (!menus || menus.length === 0) { %>
       <div class="alert alert-info mt-4" role="status">
-        Por el momento no hay platillos publicados en menús activos y vigentes.
+        Por el momento no hay productos publicados en menús activos y vigentes.
       </div>
     <% } else { %>
       <nav aria-label="Ir a un menú" class="menu-navegacion mt-3">
@@ -98,7 +98,7 @@
           <div class="mb-4">
             <div class="d-flex align-items-center flex-wrap gap-3 mb-2">
               <h2 id="titulo-menu-<%= menu.id %>" class="titulo-menu h3 mb-0"><%= menu.nombre %></h2>
-              <span class="contador"><%= menu.productos.length %> <%= menu.productos.length === 1 ? 'platillo' : 'platillos' %></span>
+              <span class="contador"><%= menu.productos.length %> <%= menu.productos.length === 1 ? 'producto' : 'productos' %></span>
             </div>
             <% if (menu.descripcion) { %>
               <p class="text-secondary descripcion-menu mb-0"><%= menu.descripcion %></p>
@@ -122,7 +122,13 @@
                       <% } %>
                     </div>
                     <h3 class="h5 nombre-platillo mt-1"><%= p.nombre %></h3>
-                    <p class="descripcion-platillo text-secondary small flex-grow-1"><%= p.descripcion || 'Preparado al momento.' %></p>
+                    <% if (p.tipo_producto === 'EMPAQUETADO') { %>
+                        <span class="small text-secondary">Entrega directa</span>
+                    <% } %>
+                    <% if (Number(p.disponible) !== 1) { %>
+                        <span class="small text-danger fw-semibold">Agotado temporalmente</span>
+                    <% } %>
+                    <p class="descripcion-platillo text-secondary small flex-grow-1"><%= p.descripcion || (p.tipo_producto === 'EMPAQUETADO' ? 'Producto empaquetado.' : 'Preparado al momento.') %></p>
                     <div class="border-top pt-3 mt-auto">
                       <span class="precio">$<%= Number(p.precio_base).toFixed(2) %></span>
                     </div>

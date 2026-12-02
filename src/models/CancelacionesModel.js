@@ -120,7 +120,12 @@ class CancelacionesModel {
                 SELECT r.id, r.servicio_contratado_id, r.estado,
                     CONCAT('Pedido #', r.id) AS servicio,
                     COALESCE(c.nombre, r.nombre_referencia, 'Venta de restaurante') AS cliente,
-                    r.fecha_pedido AS fecha
+                    r.fecha_pedido AS fecha,
+                    (EXISTS(SELECT 1 FROM detalle_pedido d WHERE d.pedido_id = r.id)
+                    AND NOT EXISTS(SELECT 1 FROM detalle_pedido d
+                        JOIN producto p ON p.id = d.producto_id
+                        JOIN tipo_producto tp ON tp.id = p.tipo_producto_id
+                        WHERE d.pedido_id = r.id AND tp.codigo <> 'EMPAQUETADO')) AS solo_empaquetados
                 FROM pedido r
                 JOIN servicio_contratado sc ON sc.id = r.servicio_contratado_id
                 JOIN operacion o ON o.id = sc.operacion_id
@@ -149,7 +154,8 @@ class CancelacionesModel {
         return registros.map(registro => ({
             ...registro,
             reagendable: area !== 'restaurante' && !registro.motivo && registro.estado === 'Reservada',
-            cancelable: !registro.motivo && config.estados.includes(registro.estado),
+            cancelable: !registro.motivo && (config.estados.includes(registro.estado) ||
+                (area === 'restaurante' && registro.estado === 'Listo para entregar' && Number(registro.solo_empaquetados))),
             cancelado: registro.estado === config.cancelado || Boolean(registro.motivo)
         }));
     }
@@ -197,6 +203,7 @@ class CancelacionesModel {
             exigir(principal, 'No se encontró el servicio.', 404);
 
             const servicios = [{ ...principal, area }];
+            let comandaIncluida = null;
 
             // Cancelar el evento completo, no solamente el salón.
             if (area === 'eventos') {
@@ -216,7 +223,9 @@ class CancelacionesModel {
                     ORDER BY p.id FOR UPDATE
                 `, [principal.reservacion_id, referencia.operacion_id]);
 
-                servicios.push(...pedidos.map(r => ({ ...r, area: 'restaurante' })));
+                // La comida incluida comparte el servicio del salón, no se cobra ni se devuelve dos veces.
+                comandaIncluida = pedidos.find(p => Number(p.servicio_contratado_id) === Number(principal.servicio_contratado_id));
+                servicios.push(...pedidos.filter(p => p !== comandaIncluida).map(r => ({ ...r, area: 'restaurante' })));
             }
 
             // Validar estados y evitar cancelaciones repetidas.
@@ -225,7 +234,19 @@ class CancelacionesModel {
                 const estados = area === 'eventos' && servicio.area === 'restaurante'
                     ? ['Enviado', 'Orden tomada', 'Listo para entregar', 'Entregado']
                     : c.estados;
-                exigir(estados.includes(servicio.estado),
+                let directoSinEntregar = false;
+                if (area === 'restaurante' && servicio.estado === 'Listo para entregar') {
+                    const [fila] = await filas(conexion, `
+                        SELECT (EXISTS(SELECT 1 FROM detalle_pedido d WHERE d.pedido_id = r.id)
+                    AND NOT EXISTS(SELECT 1 FROM detalle_pedido d
+                        JOIN producto p ON p.id = d.producto_id
+                        JOIN tipo_producto tp ON tp.id = p.tipo_producto_id
+                        WHERE d.pedido_id = r.id AND tp.codigo <> 'EMPAQUETADO')) AS solo_empaquetados
+                        FROM pedido r WHERE r.id = ?
+                    `, [servicio.id]);
+                    directoSinEntregar = Boolean(Number(fila.solo_empaquetados));
+                }
+                exigir(estados.includes(servicio.estado) || directoSinEntregar,
                     'El servicio o uno de sus servicios asociados ya está cancelado o finalizado.', 409);
 
                 if (servicio.area === 'restaurante' && servicio.estado === 'Entregado') {
@@ -308,6 +329,17 @@ class CancelacionesModel {
                     `, [servicio.servicio_contratado_id, registro.insertId, usuarioId, motivo]);
                     solicitudesCreadas++;
                 }
+            }
+
+            // Conservar las entregas hechas; liberar solo la comida que quedó pendiente.
+            if (comandaIncluida && !['Entregado', 'Cancelado'].includes(comandaIncluida.estado)) {
+                await conexion.query("UPDATE pedido SET estado = 'Cancelado' WHERE id = ?", [comandaIncluida.id]);
+                await conexion.query(`
+                    UPDATE reserva_inventario ri
+                    JOIN detalle_pedido dp ON dp.id = ri.detalle_pedido_id
+                    SET ri.estado = 'LIBERADA'
+                    WHERE dp.pedido_id = ? AND ri.estado = 'RESERVADA'
+                `, [comandaIncluida.id]);
             }
 
             return { servicios: servicios.length, solicitudes: solicitudesCreadas };

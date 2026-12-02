@@ -1,0 +1,66 @@
+<%
+    const abiertos = ['Enviado', 'Orden tomada', 'Listo para entregar'];
+    const activos = ['Reservada', 'En uso'];
+    function accionEvento(e) {
+        if (!activos.includes(e.estado_evento)) return null;
+        if (permisos.enviar && e.puedeEnviar) return ['enviar', 'Enviar comanda'];
+        if (permisos.preparar && e.estado_pedido === 'Enviado') return ['tomar', 'Comenzar preparación'];
+        if (permisos.preparar && e.estado_pedido === 'Orden tomada') return ['listo', 'Marcar lista'];
+        if (permisos.entregar && e.estado_pedido === 'Listo para entregar') return ['entregar', 'Confirmar entrega al salón'];
+        return null;
+    }
+    const seleccionEventos = eventos.filter(e => !compacto || (
+        activos.includes(e.estado_evento) && (
+            abiertos.includes(e.estado_pedido) || e.puedeEnviar || e.inicio.slice(0, 10) === hoyEvento
+        ) && e.estado_pedido !== 'Entregado' && e.estado_pedido !== 'Cancelado'
+    ));
+    const pendientesEventos = seleccionEventos.filter(e => accionEvento(e)).length;
+    const ordenadosEventos = [...seleccionEventos].sort((a, b) => Number(Boolean(accionEvento(b))) - Number(Boolean(accionEvento(a))));
+%>
+<div data-eventos-pendientes="<%= pendientesEventos %>">
+    <% if (!ordenadosEventos.length) { %>
+        <p class="text-secondary small py-3 mb-0"><%= compacto ? 'No hay comidas de eventos pendientes para hoy.' : 'No hay eventos con comida para mostrar.' %></p>
+    <% } %>
+    <% for (const e of ordenadosEventos) { %>
+        <% const accion = accionEvento(e); %>
+        <article class="zb-evento <%= accion ? 'zb-evento-pendiente' : '' %>">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                <div>
+                    <div class="small text-secondary">Reservación #<%= e.reservacion_id %><% if (e.pedido_id) { %> · Comanda #<%= e.pedido_id %><% } %></div>
+                    <h3 class="fw-bold mb-1"><%= e.salon %> · <%= e.nombre_evento || 'Evento' %></h3>
+                    <p class="small mb-0"><%= e.inicio.slice(0, 16) %> — <%= e.fin.slice(0, 16) %></p>
+                    <p class="small text-secondary mb-0"><%= e.nombre_paquete %></p>
+                </div>
+                <span class="badge text-bg-<%= e.estado_evento === 'Cancelada' || e.estado_pedido === 'Cancelado' ? 'secondary' : e.estado_pedido === 'Entregado' || e.estado_pedido === 'Listo para entregar' ? 'success' : accion ? 'warning' : 'primary' %>">
+                    <%= e.estado_evento === 'Cancelada' ? 'Evento cancelado' : e.estado_pedido || 'Programado' %>
+                </span>
+            </div>
+            <% for (const tipo of ['PREPARADO', 'EMPAQUETADO']) { %>
+                <% const items = e.comida.filter(x => x.tipo_producto === tipo); %>
+                <% if (items.length) { %>
+                    <h4 class="small fw-bold mb-1"><%= tipo === 'PREPARADO' ? 'Preparados' : 'Entrega directa' %></h4>
+                    <ul class="zb-evento-lista">
+                        <% for (const item of items) { %>
+                            <li>
+                                <span><%= item.nombre %>
+                                    <% if (!e.pedido_id && (!Number(item.activo) || (tipo === 'PREPARADO' && !Number(item.disponible)))) { %>
+                                        <span class="text-danger small"> · No disponible</span>
+                                    <% } %>
+                                </span>
+                                <strong>× <%= item.cantidad %></strong>
+                            </li>
+                        <% } %>
+                    </ul>
+                <% } %>
+            <% } %>
+            <p class="small text-secondary mb-2">Incluido en la reservación · Hora de México</p>
+            <% if (accion) { %>
+                <form class="no-imprimir" method="post" action="/ordenes/eventos-comida/<%= e.id %>/<%= accion[0] %>" <%- compacto ? 'data-accion-evento' : '' %>>
+                    <button class="zb-accion w-100" type="submit"><%= accion[1] %></button>
+                </form>
+            <% } else if (!e.pedido_id && activos.includes(e.estado_evento)) { %>
+                <p class="small text-secondary mb-0">Pendiente de enviar por cocina el día del evento.</p>
+            <% } %>
+        </article>
+    <% } %>
+</div>

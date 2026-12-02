@@ -1,0 +1,98 @@
+/* Historial */
+body {
+    background: #f8f7fc;
+    color: #292436;
+}
+
+.barra-ticket {
+    background: #4d326d;
+    color: white;
+    padding: 1rem;
+}
+
+.barra-ticket a {
+    color: white;
+}
+
+.panel-ticket {
+    background: white;
+    border: 1px solid #e7e1ee;
+    border-radius: 1rem;
+}
+
+.btn-morado-ticket {
+    color: white;
+    background: #67438d;
+    border-color: #67438d;
+}
+
+.btn-morado-ticket:hover,
+.btn-morado-ticket:focus {
+    color: white;
+    background: #4d326d;
+}
+
+/* Ticket de impresión */
+.ticket-papel {
+    width: 100%;
+    max-width: 80mm;
+    margin: 0 auto;
+    padding: 4mm;
+    background: white;
+    color: #222;
+    font-family: Arial, sans-serif;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.ticket-papel hr {
+    border-top: 1px dashed #555;
+    opacity: 1;
+    margin: 0.7rem 0;
+}
+
+.ticket-detalles {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.ticket-detalles td {
+    vertical-align: top;
+    padding: 0.3rem 0;
+}
+
+.ticket-detalles td:last-child {
+    padding-left: 0.5rem;
+    white-space: nowrap;
+}
+
+@media print {
+    @page {
+        margin: 4mm;
+    }
+
+    body {
+        background: white;
+    }
+
+    .no-imprimir,
+    .modal,
+    .modal-backdrop {
+        display: none !important;
+    }
+
+    main.container {
+        padding: 0 !important;
+        max-width: none !important;
+    }
+
+    .ticket-papel {
+        max-width: 72mm;
+        padding: 0;
+        margin: 0 auto;
+    }
+
+    .ticket-detalles tr {
+        break-inside: avoid;
+    }
+}

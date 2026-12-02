@@ -4,9 +4,7 @@ const router = express.Router();
 const categoriaController = require('../Controllers/CategoriaController');
 const authController = require('../Controllers/AuthController');
 
-router.use(
-  authController.hasRole('Administrador')
-);
+router.use('/categorias', authController.hasRole(['Administrador','Jefe de cocina']));
 
 router.get(
   '/categorias',

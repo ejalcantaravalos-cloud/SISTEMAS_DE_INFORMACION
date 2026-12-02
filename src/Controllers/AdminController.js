@@ -38,7 +38,7 @@ const AdminController = {
         return res.redirect('/admin/users');
       }
 
-      return res.render('editUser', {
+      return res.render('EditUser', {
   usuario,
   rolesDisponibles,
   user: req.user,
