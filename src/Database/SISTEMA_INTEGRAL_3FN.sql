@@ -804,6 +804,14 @@ CREATE TABLE IF NOT EXISTS `revision_inflable` (
   FOREIGN KEY (`reservacion_inflable_id`) REFERENCES `reservacion_inflable`(`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+ALTER TABLE revision_inflable
+    ADD COLUMN condicion_devolucion ENUM('SIN_DANOS', 'DESGASTE', 'DANO_CLIENTE') NULL,
+    ADD COLUMN cargo_dano DECIMAL(12,2) NOT NULL DEFAULT 0,
+    ADD CONSTRAINT chk_revision_cargo_dano CHECK (
+        cargo_dano >= 0 AND (cargo_dano = 0 OR
+            (condicion_devolucion IS NOT NULL AND condicion_devolucion = 'DANO_CLIENTE'))
+    );
+
 CREATE TABLE IF NOT EXISTS `contrato` (
   `id` INT NOT NULL AUTO_INCREMENT,
   `reservacion_id` INT NOT NULL,
@@ -834,6 +842,63 @@ CREATE TABLE IF NOT EXISTS `cancelacion` (
   FOREIGN KEY (`usuario_id`) REFERENCES `usuarios`(`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Ejecutar después de 01_RevisionDanosInflables.sql, en la base activa de ZABAVA.
+CREATE TABLE IF NOT EXISTS incidencia_servicio (
+    id INT NOT NULL AUTO_INCREMENT,
+    servicio_contratado_id INT NOT NULL,
+    usuario_id INT NOT NULL,
+    revision_inflable_id INT NULL,
+    tipo ENUM('DANO_MATERIAL','SERVICIO_NO_DISPONIBLE','INCUMPLIMIENTO','ERROR_SERVICIO','OTRO') NOT NULL,
+    responsabilidad ENUM('CLIENTE','NEGOCIO','POR_DETERMINAR') NOT NULL DEFAULT 'POR_DETERMINAR',
+    motivo TEXT NOT NULL,
+    estado ENUM('PENDIENTE','EN_ATENCION','RESUELTA') NOT NULL DEFAULT 'PENDIENTE',
+    resolucion ENUM('SUSTITUCION','REAGENDACION','CANCELACION','REPOSICION','DEVOLUCION','SIN_COMPENSACION') NULL,
+    observaciones_resolucion TEXT NULL,
+    fecha_registro DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_resolucion DATETIME NULL,
+    usuario_resolucion_id INT NULL,
+    servicio_abierto INT GENERATED ALWAYS AS (CASE WHEN estado <> 'RESUELTA' THEN servicio_contratado_id ELSE NULL END) STORED,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_incidencia_abierta (servicio_abierto),
+    FOREIGN KEY (servicio_contratado_id) REFERENCES servicio_contratado(id) ON DELETE RESTRICT,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE RESTRICT,
+    FOREIGN KEY (usuario_resolucion_id) REFERENCES usuarios(id) ON DELETE RESTRICT,
+    FOREIGN KEY (revision_inflable_id) REFERENCES revision_inflable(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Ejecutar una sola vez estos ALTER.
+ALTER TABLE cancelacion ADD COLUMN incidencia_servicio_id INT NULL,
+    ADD FOREIGN KEY (incidencia_servicio_id) REFERENCES incidencia_servicio(id) ON DELETE RESTRICT;
+ALTER TABLE reagendacion ADD COLUMN incidencia_servicio_id INT NULL,
+    ADD FOREIGN KEY (incidencia_servicio_id) REFERENCES incidencia_servicio(id) ON DELETE RESTRICT;
+
+-- Recuperar alertas de inflables que ya estaban dañados antes de la actualización.
+INSERT INTO incidencia_servicio (servicio_contratado_id, usuario_id, revision_inflable_id, tipo, responsabilidad, motivo)
+SELECT ri.servicio_contratado_id, rv.usuario_id, rv.id, 'SERVICIO_NO_DISPONIBLE', 'NEGOCIO',
+    COALESCE(NULLIF(rv.observaciones,''), 'Inflable pendiente de reparación')
+FROM reservacion_inflable ri JOIN revision_inflable rv ON rv.id = (
+    SELECT r.id FROM revision_inflable r WHERE r.inflable_id = ri.inflable_id ORDER BY r.fecha DESC, r.id DESC LIMIT 1)
+WHERE ri.estado = 'Reservada' AND rv.resultado IN ('MANTENIMIENTO','FUERA_SERVICIO')
+ON DUPLICATE KEY UPDATE id = incidencia_servicio.id;
+
+ALTER TABLE incidencia_servicio
+    ADD COLUMN fecha_contacto DATETIME NULL,
+    ADD COLUMN observaciones_contacto TEXT NULL,
+    ADD COLUMN usuario_contacto_id INT NULL,
+    ADD FOREIGN KEY (usuario_contacto_id) REFERENCES usuarios(id) ON DELETE RESTRICT;
+ALTER TABLE reagendacion
+    ADD COLUMN inflable_anterior_id INT NULL,
+    ADD COLUMN inflable_nuevo_id INT NULL,
+    ADD COLUMN tarifa_anterior DECIMAL(12,2) NULL,
+    ADD COLUMN tarifa_nueva DECIMAL(12,2) NULL,
+    ADD FOREIGN KEY (inflable_anterior_id) REFERENCES juegos_inflables(id) ON DELETE RESTRICT,
+    ADD FOREIGN KEY (inflable_nuevo_id) REFERENCES juegos_inflables(id) ON DELETE RESTRICT;
+ALTER TABLE solicitud_devolucion
+    ADD COLUMN reagendacion_id INT NULL,
+    ADD COLUMN importe_solicitado DECIMAL(12,2) NULL,
+    ADD UNIQUE KEY uq_solicitud_modificacion (reagendacion_id),
+    ADD FOREIGN KEY (reagendacion_id) REFERENCES reagendacion(id) ON DELETE RESTRICT,
+    ADD CHECK (importe_solicitado IS NULL OR importe_solicitado > 0);
 -- =====================================
 -- 08_FINANZAS
 -- =====================================
@@ -1217,6 +1282,40 @@ CREATE TABLE IF NOT EXISTS `comprobante` (
   FOREIGN KEY (`operacion_id`) REFERENCES `operacion`(`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+ALTER TABLE juegos_inflables
+    ADD COLUMN deposito_garantia DECIMAL(12,2) NOT NULL DEFAULT 0,
+    ADD CHECK (deposito_garantia >= 0);
+ALTER TABLE reservacion_inflable
+    ADD COLUMN garantia_acordada DECIMAL(12,2) NOT NULL DEFAULT 0,
+    ADD CHECK (garantia_acordada >= 0);
+ALTER TABLE revision_inflable
+    ADD COLUMN fecha_cierre_economico DATETIME NULL,
+    ADD COLUMN usuario_cierre_economico_id INT NULL,
+    ADD FOREIGN KEY (usuario_cierre_economico_id)
+        REFERENCES usuarios(id) ON DELETE RESTRICT,
+    ADD CHECK (
+        (fecha_cierre_economico IS NULL) =
+        (usuario_cierre_economico_id IS NULL)
+    );
+ALTER TABLE cancelacion
+    ADD COLUMN responsabilidad
+        ENUM('CLIENTE', 'NEGOCIO') NULL;
+
+ALTER TABLE solicitud_devolucion
+    ADD COLUMN revision_inflable_id INT NULL,
+    ADD UNIQUE KEY uq_devolucion_revision_inflable
+        (revision_inflable_id),
+    ADD FOREIGN KEY (revision_inflable_id)
+        REFERENCES revision_inflable(id) ON DELETE RESTRICT;
+
+INSERT INTO concepto_pago (codigo, nombre)
+VALUES
+    ('GARANTIA_INFLABLE', 'Garantía reembolsable de inflable'),
+    ('DANO_INFLABLE', 'Cobro adicional por daño de inflable');
+
+
+ALTER TABLE contrato
+    ADD COLUMN archivo_pdf_generado MEDIUMBLOB NULL;
 -- DATOS FIJOS DE CATALOGOS
 INSERT IGNORE INTO `rol` (`nombre`, `descripcion`) VALUES ('Administrador','Administracion general'),('Cajero restaurante','Captura pedidos y cobros'),('Cajero rentas','Rentas y pagos'),('Cocina','Preparacion de pedidos'),('Mesero','Entrega de comandas'),('Limpieza','Inspecciones y limpieza'),('Aspirante','Sin permisos operativos');
 

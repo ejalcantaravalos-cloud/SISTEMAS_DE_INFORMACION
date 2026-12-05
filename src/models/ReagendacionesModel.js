@@ -1,5 +1,8 @@
 // Reagendar conserva las tarifas, pero aplica la política de apartados.
 const Finanzas = require('./FinanzasReagendacion');
+const Incidencias = require('./IncidenciasServiciosModel');
+const Disponibilidad = require('./DisponibilidadInflablesModel');
+const Contratos = require('./ContratoInflablesModel');
 const CONFIG = Object.freeze({
     eventos: { tabla: 'reservacion_salon', recurso: 'salon_id', catalogo: 'salones' },
     inflables: { tabla: 'reservacion_inflable', recurso: 'inflable_id', catalogo: 'juegos_inflables' }
@@ -46,12 +49,7 @@ const CAMPOS_FECHA = `DATE_FORMAT(r.inicio, '%Y-%m-%d %H:%i:%s') AS inicio_sql,
 async function bloquearRecurso(c, tabla, id) {
     const [r] = await filas(c, `SELECT id, activo FROM ${tabla} WHERE id = ? FOR UPDATE`, [id]);
     exigir(r && Number(r.activo) === 1, 'El salón o inflable está deshabilitado.');
-    if (tabla === 'juegos_inflables') {
-        const [revision] = await filas(c, `SELECT resultado FROM revision_inflable
-            WHERE inflable_id = ? ORDER BY fecha DESC, id DESC LIMIT 1`, [id]);
-        exigir(!revision || !['REQUIERE_LIMPIEZA', 'MANTENIMIENTO', 'FUERA_SERVICIO'].includes(revision.resultado),
-            'El inflable necesita limpieza o revisión antes de reservarse.');
-    }
+
 }
 
 function calcularRango(area, registro, datos) {
@@ -64,20 +62,25 @@ function calcularRango(area, registro, datos) {
     } else {
         // El fin es exclusivo: el último día ocupado es la fecha del evento.
         const fechaEvento = sqlFecha(fin - 1000).slice(0, 10);
-        nuevoInicio = inicio + ms(datos.fecha + ' 00:00:00') - ms(fechaEvento + ' 00:00:00');
+        nuevoInicio = datos.fecha ? inicio + ms(datos.fecha + ' 00:00:00') - ms(fechaEvento + ' 00:00:00') : inicio;
     }
     exigir(Number.isFinite(nuevoInicio), 'La nueva fecha no es válida.', 400);
     const delta = nuevoInicio - inicio;
     const nuevoFin = fin + delta;
     const rango = { inicio: sqlFecha(nuevoInicio), fin: sqlFecha(nuevoFin), delta };
     exigir(rango.inicio > ahoraLocal(), 'La nueva reservación debe iniciar en el futuro.', 400);
-    exigir(delta !== 0, 'Selecciona una fecha u horario diferente.', 400);
+    exigir(delta !== 0 || (area === 'inflables' && datos.sustituto && Number(registro.inflable_id) !== datos.sustituto), 'Selecciona una fecha u horario diferente.', 400);
     exigir(area !== 'eventos' || rango.inicio.slice(0, 10) === rango.fin.slice(0, 10),
         'El evento debe terminar el mismo día; se conserva la duración original.', 400);
     return rango;
 }
 
 async function comprobarDisponibilidad(c, area, registro, inicio, fin, idsExcluidos) {
+    if (area === 'inflables') {
+        const info = await Disponibilidad.consultar(c, registro.inflable_id, inicio, fin, idsExcluidos);
+        exigir(info?.disponible, 'El inflable no está disponible o no cumple el margen de limpieza.');
+        return;
+    }
     const cfg = config(area);
     const choques = await filas(c, `SELECT id FROM ${cfg.tabla}
         WHERE ${cfg.recurso} = ? AND id NOT IN (?) AND estado <> 'Cancelada'
@@ -142,11 +145,14 @@ class ReagendacionesModel {
         exigir(principal.inicio_sql === datos.inicioOriginal && principal.fin_sql === datos.finOriginal,
             'La fecha original cambió. Actualiza la lista e inténtalo otra vez.');
         exigir(principal.inicio_sql > ahoraLocal(), 'La reservación original ya comenzó.');
+        if (area === 'inflables') exigir(Number(principal.inflable_id) === datos.inflableOriginal, 'El inflable original cambió. Actualiza la lista.');
         const rango = calcularRango(area, principal, datos);
+        const sustitucion = area === 'inflables' && datos.sustituto && Number(principal.inflable_id) !== datos.sustituto;
         // Bloquear la reservación general para coordinar con la carga de contratos.
         await filas(c, 'SELECT id FROM reservaciones WHERE id = ? FOR UPDATE', [principal.reservacion_id]);
         const contratos = await filas(c, `SELECT id FROM contrato WHERE reservacion_id = ?
-            AND (archivo_pdf_url IS NOT NULL OR fecha_firma IS NOT NULL) FOR UPDATE`, [principal.reservacion_id]);
+            AND (archivo_pdf_url IS NOT NULL OR fecha_firma IS NOT NULL)
+            ${area === 'inflables' ? "AND tipo <> 'INFLABLE'" : ''} FOR UPDATE`, [principal.reservacion_id]);
         exigir(!contratos.length, 'Hay un contrato firmado o cargado. Debe gestionarse su actualización antes de reagendar.');
 
         const asociados = area === 'eventos' ? await filas(c, `SELECT r.*, ${CAMPOS_FECHA},
@@ -173,11 +179,24 @@ class ReagendacionesModel {
         exigir(!cancelaciones.length && !devoluciones.length, 'Existe una cancelación o devolución previa. Revisa el caso.');
 
         if (area === 'eventos') await bloquearRecurso(c, 'salones', principal.salon_id);
-        const inflables = [...new Set(servicios.filter(r => r.area === 'inflables').map(r => Number(r.inflable_id)))].sort((a, b) => a - b);
-        for (const inflable of inflables) await bloquearRecurso(c, 'juegos_inflables', inflable);
+        const inflables = [...new Set(servicios.filter(r => r.area === 'inflables').map(r => Number(r.inflable_id)).concat(sustitucion ? [datos.sustituto] : []))].sort((a, b) => a - b);
+        for (const inflable of inflables) {
+            if (sustitucion && inflable === Number(principal.inflable_id)) {
+                await filas(c, 'SELECT id FROM juegos_inflables WHERE id = ? FOR UPDATE', [inflable]);
+            } else await bloquearRecurso(c, 'juegos_inflables', inflable);
+        }
+        const tarifaAnterior = principal.tarifa_acordada;
+        let tarifaNueva = tarifaAnterior;
+        if (sustitucion) {
+            const [nuevo] = await filas(c, 'SELECT precio_completo FROM juegos_inflables WHERE id = ? FOR UPDATE', [datos.sustituto]);
+            exigir(nuevo && Number.isFinite(Number(nuevo.precio_completo)) && Number(nuevo.precio_completo) >= 0, 'Precio del sustituto inválido.');
+            tarifaNueva = datos.responsable === 'negocio' ? Math.min(Number(tarifaAnterior), Number(nuevo.precio_completo)) : Number(nuevo.precio_completo);
+        }
         if (area === 'eventos') await comprobarExtras(c, principal, rango);
         const cambios = servicios.map(r => ({
             ...r,
+            inflable_id: sustitucion ? datos.sustituto : r.inflable_id,
+            tarifa_acordada: sustitucion ? tarifaNueva : r.tarifa_acordada,
             nuevoInicio: sqlFecha(ms(r.inicio_sql) + rango.delta),
             nuevoFin: sqlFecha(ms(r.fin_sql) + rango.delta),
             nuevaInstalacion: r.instalacion_sql ? sqlFecha(ms(r.instalacion_sql + ' 00:00:00') + rango.delta).slice(0, 10) : null
@@ -189,7 +208,10 @@ class ReagendacionesModel {
             await comprobarDisponibilidad(c, r.area, r, r.nuevoInicio, r.nuevoFin,
                 cambios.filter(x => x.area === r.area).map(x => x.id));
         }
-        const finanzas = await Finanzas.preparar(c, area, principal, servicios, datos);
+        // Cambiar solo el inflable no implica perder el apartado por cambio de fecha.
+        const datosFinanzas = sustitucion && !rango.delta ? { ...datos, sinRetencion: true } : datos;
+        const finanzas = await Finanzas.preparar(c, area, principal, cambios, datosFinanzas);
+        const excedente = sustitucion ? Math.max(0, finanzas.conservado - finanzas.total) : 0;
         const motivo = [
             `Responsable: ${datos.responsable === 'negocio' ? 'ZABAVA' : 'Cliente'}`,
             `Motivos: ${datos.motivos.join('; ')}`,
@@ -202,14 +224,30 @@ class ReagendacionesModel {
                 await c.query('UPDATE reservacion_inflable SET inicio = ?, fin = ?, fecha_instalacion = ? WHERE id = ?',
                     [r.nuevoInicio, r.nuevoFin, r.nuevaInstalacion, r.id]);
             }
+            if (sustitucion) await c.query('UPDATE reservacion_inflable SET inflable_id = ?, tarifa_acordada = ? WHERE id = ?', [datos.sustituto, tarifaNueva, r.id]);
             const [historia] = await c.query(`INSERT INTO reagendacion (servicio_contratado_id, usuario_id, inicio_anterior,
                 fin_anterior, inicio_nuevo, fin_nuevo, motivo) VALUES (?, ?, ?, ?, ?, ?, ?)`,
                 [r.servicio_contratado_id, usuarioId, r.inicio_sql, r.fin_sql, r.nuevoInicio, r.nuevoFin, motivo]);
+            if (sustitucion) {
+                await c.query('UPDATE reagendacion SET inflable_anterior_id = ?, inflable_nuevo_id = ?, tarifa_anterior = ?, tarifa_nueva = ? WHERE id = ?', [principal.inflable_id, datos.sustituto, tarifaAnterior, tarifaNueva, historia.insertId]);
+                if (excedente) await c.query(`INSERT INTO solicitud_devolucion
+                    (servicio_contratado_id, usuario_id, motivo, reagendacion_id, importe_solicitado)
+                    VALUES (?, ?, ?, ?, ?)`, [r.servicio_contratado_id, usuarioId, 'Excedente por sustitución de inflable', historia.insertId, (excedente / 100).toFixed(2)]);
+            }
+            if (r.area === 'inflables') {
+                const incidenciaId = await Incidencias.abierta(c, r.servicio_contratado_id);
+                if (incidenciaId) {
+                    exigir(datos.responsable === 'negocio', 'La renta tiene una incidencia del negocio; revisa la responsabilidad.');
+                    await c.query('UPDATE reagendacion SET incidencia_servicio_id = ? WHERE id = ?', [incidenciaId, historia.insertId]);
+                    await Incidencias.resolver(c, incidenciaId, usuarioId, sustitucion ? 'SUSTITUCION' : 'REAGENDACION', motivo);
+                }
+            }
             if (r.area === area && Number(r.id) === Number(principal.id)) {
-                await Finanzas.guardar(c, historia.insertId, finanzas, datos);
+                await Finanzas.guardar(c, historia.insertId, finanzas, datosFinanzas);
             }
         }
-        return { servicios: cambios.length, ...finanzas };
+        if (area === 'inflables') await Contratos.actualizarVersion(c, principal.reservacion_id, usuarioId);
+        return { servicios: cambios.length, sustitucion, excedente, ...finanzas };
     }
 
     static async cobrar(c, area, id, datos, usuarioId) {
@@ -228,13 +266,19 @@ class ReagendacionesModel {
             DATE_FORMAT(h.fin_anterior, '%Y-%m-%d %H:%i') AS fin_anterior,
             DATE_FORMAT(h.inicio_nuevo, '%Y-%m-%d %H:%i') AS inicio_nuevo,
             DATE_FORMAT(h.fin_nuevo, '%Y-%m-%d %H:%i') AS fin_nuevo,
-            h.motivo, h.fecha, u.nombre AS empleado, f.responsable, f.importe_retenido,
+            h.motivo, h.fecha, u.nombre AS empleado, f.responsable,
+            ${area === 'inflables' ? `h.tarifa_anterior, h.tarifa_nueva,
+                (SELECT nombre FROM juegos_inflables WHERE id = h.inflable_anterior_id) AS inflable_anterior,
+                (SELECT nombre FROM juegos_inflables WHERE id = h.inflable_nuevo_id) AS inflable_nuevo,
+                (SELECT importe_solicitado FROM solicitud_devolucion WHERE reagendacion_id = h.id) AS importe_devolucion,` : ''}
+             f.importe_retenido,
             f.importe_conservado, f.anticipo_pendiente, f.saldo_pendiente, f.apartado_objetivo,
             r.estado AS estado_actual,
+            ${area === 'inflables' ? 'r.tarifa_acordada AS tarifa_actual,' : ''}
             NOT EXISTS(SELECT 1 FROM reagendacion h2 JOIN reagendacion_finanzas f2 ON f2.reagendacion_id = h2.id
                 WHERE h2.servicio_contratado_id = h.servicio_contratado_id AND h2.id > h.id) AS es_ultima,
             EXISTS(SELECT 1 FROM reagendacion h3 JOIN reagendacion_finanzas f3 ON f3.reagendacion_id = h3.id
-                WHERE h3.servicio_contratado_id = h.servicio_contratado_id AND f3.responsable = 'cliente') AS tiene_reagendacion_cliente,
+                WHERE h3.servicio_contratado_id = h.servicio_contratado_id AND f3.responsable = 'cliente' AND h3.inicio_anterior <> h3.inicio_nuevo) AS tiene_reagendacion_cliente,
             COALESCE((SELECT SUM(pa.importe) FROM pago_aplicacion pa JOIN concepto_pago cp ON cp.id = pa.concepto_pago_id
                 WHERE (pa.servicio_contratado_id = r.servicio_contratado_id ${asociados})
                     AND cp.codigo IN ('ANTICIPO', 'SALDO', 'TOTAL')), 0) AS pago_actual
@@ -247,7 +291,7 @@ class ReagendacionesModel {
             ...r,
             anticipo_actual: r.responsable && Number(r.es_ultima) && Number(r.tiene_reagendacion_cliente)
                 && r.estado_actual === 'Reservada'
-                ? Math.max(0, Math.round(Number(r.apartado_objetivo) * 100) - Math.round(Number(r.pago_actual) * 100)) / 100
+                ? Math.min(Math.max(0, Number(r.saldo_pendiente)), Math.max(0, Math.round(Number(r.apartado_objetivo) * 100) - Math.round(Number(r.pago_actual) * 100)) / 100)
                 : 0
         }));
     }

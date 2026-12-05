@@ -1,5 +1,6 @@
 const db = require('../Database/db').promise();
 const mysql = require('mysql2/promise');
+const Incidencias = require('./IncidenciasServiciosModel');
 const Reagendaciones = require('./ReagendacionesModel');
 
 // ========================================
@@ -109,6 +110,7 @@ class CancelacionesModel {
             detalle = `
                 SELECT r.id, r.servicio_contratado_id, r.estado,
                     i.nombre AS servicio, c.nombre AS cliente, r.inicio AS fecha,
+                    r.inflable_id, r.tarifa_acordada,
                     DATE_FORMAT(r.inicio, '%Y-%m-%d %H:%i:%s') AS inicio_original,
                     DATE_FORMAT(r.fin, '%Y-%m-%d %H:%i:%s') AS fin_original
                 FROM reservacion_inflable r
@@ -154,10 +156,14 @@ class CancelacionesModel {
         return registros.map(registro => ({
             ...registro,
             reagendable: area !== 'restaurante' && !registro.motivo && registro.estado === 'Reservada',
-            cancelable: !registro.motivo && (config.estados.includes(registro.estado) ||
+            cancelable: !registro.motivo && (area !== 'inflables' || registro.estado === 'Reservada') && (config.estados.includes(registro.estado) ||
                 (area === 'restaurante' && registro.estado === 'Listo para entregar' && Number(registro.solo_empaquetados))),
             cancelado: registro.estado === config.cancelado || Boolean(registro.motivo)
         }));
+    }
+
+    static async catalogoInflables() {
+        return filas(db, 'SELECT id, nombre, precio_completo FROM juegos_inflables WHERE activo = 1 ORDER BY nombre');
     }
 
     static async historialReagendaciones(area) {
@@ -201,6 +207,9 @@ class CancelacionesModel {
             `, [id]);
 
             exigir(principal, 'No se encontró el servicio.', 404);
+            if (area === 'inflables') {
+                exigir(principal.estado === 'Reservada', 'Una renta entregada debe pasar por revisión y cierre económico.');
+            }
 
             const servicios = [{ ...principal, area }];
             let comandaIncluida = null;
@@ -298,7 +307,7 @@ class CancelacionesModel {
                     `Responsable: ${datos.responsable === 'negocio' ? 'ZABAVA' : 'Cliente'}`,
                     `Motivos: ${datos.motivos.join('; ')}`,
                     `Explicación: ${datos.explicacion || 'Sin explicación adicional'}`,
-                    `Devolución: ${datos.responsable === 'negocio' && pagado > 0
+                    `Devolución: ${area === 'inflables' ? 'Según los abonos y garantía registrados' : datos.responsable === 'negocio' && pagado > 0
                         ? 'Pendiente de tramitar' : 'No procede en esta cancelación'}`
                 ].join('\n');
 
@@ -306,6 +315,15 @@ class CancelacionesModel {
                     INSERT INTO cancelacion (servicio_contratado_id, usuario_id, motivo)
                     VALUES (?, ?, ?)
                 `, [servicio.servicio_contratado_id, usuarioId, motivo]);
+
+                if (servicio.area === 'inflables') {
+                    const incidenciaId = await Incidencias.abierta(conexion, servicio.servicio_contratado_id);
+                    if (incidenciaId) {
+                        exigir(datos.responsable === 'negocio', 'La renta tiene una incidencia del negocio; revisa la responsabilidad.', 409);
+                        await conexion.query('UPDATE cancelacion SET incidencia_servicio_id = ? WHERE id = ?', [incidenciaId, registro.insertId]);
+                        await Incidencias.resolver(conexion, incidenciaId, usuarioId, 'CANCELACION', motivo);
+                    }
+                }
 
                 await conexion.query(`
                     UPDATE ${c.tabla} SET estado = ? WHERE id = ?
@@ -321,7 +339,22 @@ class CancelacionesModel {
                     `, [servicio.id]);
                 }
 
-                if (datos.responsable === 'negocio' && pagado > 0) {
+                if (area === 'inflables') {
+                    await conexion.query('UPDATE cancelacion SET responsabilidad = ? WHERE id = ?',
+                        [datos.responsable === 'negocio' ? 'NEGOCIO' : 'CLIENTE', registro.insertId]);
+                    const [abonos] = await filas(conexion, `SELECT
+                        COALESCE(SUM(CASE WHEN cp.codigo = 'GARANTIA_INFLABLE' THEN pa.importe ELSE 0 END),0) AS garantia,
+                        COALESCE(SUM(CASE WHEN cp.codigo IN ('SALDO','TOTAL') THEN pa.importe ELSE 0 END),0) AS resto
+                        FROM pago_aplicacion pa JOIN concepto_pago cp ON cp.id = pa.concepto_pago_id
+                        WHERE pa.servicio_contratado_id = ?`, [servicio.servicio_contratado_id]);
+                    const importe = datos.responsable === 'negocio' ? pagado : Number(abonos.garantia) + Number(abonos.resto);
+                    if (importe > 0) {
+                        await conexion.query(`INSERT INTO solicitud_devolucion
+                            (servicio_contratado_id, cancelacion_id, usuario_id, motivo, importe_solicitado)
+                            VALUES (?, ?, ?, ?, ?)`, [servicio.servicio_contratado_id, registro.insertId, usuarioId, motivo, importe.toFixed(2)]);
+                        solicitudesCreadas++;
+                    }
+                } else if (datos.responsable === 'negocio' && pagado > 0) {
                     await conexion.query(`
                         INSERT INTO solicitud_devolucion
                             (servicio_contratado_id, cancelacion_id, usuario_id, motivo, estado)

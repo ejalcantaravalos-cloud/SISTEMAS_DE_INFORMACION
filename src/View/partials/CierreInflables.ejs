@@ -1,7 +1,7 @@
 <section class="card tarjeta mb-4 hb-balance" id="cierresInflables">
     <div class="card-body">
         <h2 class="h4 fw-bold"> Eventos pendientes de cierre y revisión</h2>
-        <p class="text-secondary small">Se muestran los últimos 30 eventos cuyo horario de fin ya pasó y siguen como Reservada o En uso.</p>
+        <p class="text-secondary small">Se muestran hasta 30 eventos terminados. Las rentas con garantía deben tener sus pagos cubiertos.</p>
         <% if (!reservaciones || reservaciones.length === 0) { %>
             <div class="alert alert-light border mb-0">No hay reservaciones pendientes de finalizar.</div>
         <% } else { %>
@@ -22,6 +22,9 @@
                                     <form action="/rentas/reservaciones/<%= r.id %>/finalizar"
                                           method="POST"
                                           onsubmit="return confirm('¿Marcar esta reservación como Finalizada?');">
+                                        <% if (Number(r.garantia_acordada) > 0) { %>
+                                            <label class="form-check small mb-1"><input type="checkbox" name="confirmado" value="1" required class="form-check-input"> Confirmo que el inflable ya regresó.</label>
+                                        <% } %>
                                         <button type="submit" class="btn btn-sm btn-success">Finalizar</button>
                                     </form>
                                 </td>

@@ -1,0 +1,25 @@
+<section class="card tarjeta mb-4" id="devolucionesInflables">
+    <div class="card-body p-3 p-md-4">
+        <% const puedeCobrar = caja && Number(user?.id ?? user?.id_usuario) === Number(caja.usuario_id); %>
+        <% if (!puedeCobrar) { %><p class="text-warning">Abre tu turno para registrar operaciones.</p><% } %>
+        <h2 class="h5 fw-bold">Devoluciones por cancelación de inflables</h2>
+        <p class="small text-secondary">Confirma las devoluciones mediante los métodos de pago originales.</p>
+        <% if (!devolucionesCanceladas.length) { %><p class="text-muted mb-0">No hay nuevas solicitudes con importe pendiente.</p><% } %>
+        <% devolucionesCanceladas.forEach(s => { %>
+            <div class="border rounded p-3 mb-2">
+                <strong>#<%= s.id %> · <%= s.cliente %> · <%= s.inflable %></strong>
+                <p class="mb-1">Solicitud #<%= s.solicitud_id %> · $<%= Number(s.importe_solicitado).toFixed(2) %></p>
+                <% s.metodos.forEach(m => { %><div class="small"><%= m.codigo %>: $<%= Number(m.importe).toFixed(2) %></div><% }); %>
+                <% if (puedeCobrar) { %>
+                    <form method="post" action="/rentas/inflables/<%= s.id %>/garantia">
+                        <input type="hidden" name="accion" value="devolver_cancelacion">
+                        <input type="hidden" name="solicitud" value="<%= s.solicitud_id %>">
+                        <input type="hidden" name="importe" value="<%= Number(s.importe_solicitado).toFixed(2) %>">
+                        <label class="form-check small"><input class="form-check-input" type="checkbox" name="confirmado" value="1" required> Entregué la devolución por los métodos indicados.</label>
+                        <button type="submit" class="btn btn-success btn-sm mt-1">Registrar devolución</button>
+                    </form>
+                <% } %>
+            </div>
+        <% }); %>
+    </div>
+</section>

@@ -1,69 +1,4 @@
-/* Barra del restaurante */
-.zb-nav {
-    background: #302440;
-    color: #fff;
-    border-bottom: 1px solid #534267;
-    position: sticky;
-    top: 0;
-    z-index: 1020;
-}
-.zb-nav-interior {
-    max-width: 1800px;
-    margin: auto;
-    padding: .75rem clamp(.8rem, 2vw, 2rem);
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: .7rem 1.3rem;
-}
-.zb-marca {
-    color: white;
-    display: flex;
-    align-items: center;
-    gap: .65rem;
-    text-decoration: none;
-    line-height: 1.2;
-}
-.zb-marca:hover { color: white; }
-.zb-marca img { object-fit: contain; border-radius: 9px; background: #fff; }
-.zb-marca small { display: block; color: #d9cbe9; font-size: .75rem; }
-.zb-nav-enlaces { display: flex; align-items: center; flex: 1; gap: .45rem; flex-wrap: wrap; }
-.zb-link {
-    --btn-color: #e0d3f2;
-    --btn-hover-color: #c5dc85;
-    color: var(--btn-color);
-    border: 1px solid transparent;
-    padding: .5rem .7rem;
-    border-radius: .55rem;
-    text-decoration: none;
-    display: inline-flex;
-    align-items: center;
-    gap: .4rem;
-    font-size: .88rem;
-    font-weight: 600;
-    white-space: nowrap;
-    transition: transform .18s ease, box-shadow .18s ease, color .18s ease, border-color .18s ease;
-}
-.zb-link:hover, .zb-link:focus-visible {
-    box-shadow: 0 .25em .25em -.1em var(--btn-hover-color);
-    transform: translateY(-.15em);
-    border-color: var(--btn-hover-color);
-    color: var(--btn-hover-color);
-}
-.zb-activo { background: #69508a; color: white; border-color: #a18abf; }
-.zb-salir { margin-left: auto; --btn-color: #ffe0a0; }
-.zb-contador { border-radius: 999px; padding: .15rem .45rem; color: #513800; background: #ffdf83; font-size: .78rem; }
-.zb-contador[hidden] { display: none; }
-.zb-mas { position: relative; }
-.zb-mas summary { cursor: pointer; list-style: none; }
-.zb-mas summary::-webkit-details-marker { display: none; }
-.zb-submenu {
-    position: absolute; top: calc(100% + .4rem); right: 0; min-width: 185px;
-    background: #302440; border: 1px solid #6a547f; padding: .45rem;
-    border-radius: .6rem; box-shadow: 0 8px 24px #251d3a40;
-}
-.zb-submenu a { display: block; padding: .6rem; color: #fff; text-decoration: none; border-radius: .35rem; }
-.zb-submenu a:hover, .zb-submenu a:focus-visible { background: #69508a; }
+@import url("./ZabavaBase.css");
 
 /* Comandas y eventos */
 .zb-tablero { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
@@ -92,17 +27,13 @@
     .zb-columna-eventos { scroll-margin-top: 10rem; }
 }
 @media (max-width: 650px) {
-    .zb-nav { position: static; }
-    .zb-nav-enlaces { flex-basis: 100%; order: 3; }
-    .zb-link { font-size: .8rem; padding: .45rem .5rem; }
-    .zb-submenu { right: auto; left: 0; }
     .zb-columna-eventos { scroll-margin-top: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .zb-link, .zb-accion { transition: none; transform: none !important; }
+    .zb-accion { transition: none; transform: none !important; }
 }
 @media print {
-    .zb-nav, .zb-estado, .zb-columna-eventos .btn, .zb-columna-eventos form { display: none !important; }
+    .zb-estado, .zb-columna-eventos .btn, .zb-columna-eventos form { display: none !important; }
     .zb-tablero { display: block; }
     .zb-columna { border: 0; }
     .zb-evento { break-inside: avoid; }

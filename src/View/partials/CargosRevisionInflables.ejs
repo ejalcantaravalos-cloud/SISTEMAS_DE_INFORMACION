@@ -1,0 +1,26 @@
+<section class="border-top mt-4 pt-3">
+    <h2 class="h5 fw-bold">Daños reportados por limpieza</h2>
+    <p class="small text-muted">Últimos 100 reportes con cargo pendiente. Consulta Garantías y cierre económico en Pagos y anticipos.</p>
+    <% if (!cargosRevision.length) { %>
+        <p class="text-muted mb-0">No hay cargos reportados.</p>
+    <% } else { %>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr><th>Folio / renta</th><th>Cliente e inflable</th><th>Motivo</th><th>Encargado</th><th>Cargo propuesto</th></tr>
+                </thead>
+                <tbody>
+                    <% cargosRevision.forEach(cargo => { %>
+                        <tr>
+                            <td>#<%= cargo.reservacion_id %> / <%= cargo.renta_id %></td>
+                            <td><%= cargo.cliente %><br><small><%= cargo.inflable %></small></td>
+                            <td><%= cargo.observaciones %></td>
+                            <td><%= cargo.encargado %></td>
+                            <td>$<%= Number(cargo.cargo_dano).toFixed(2) %></td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+    <% } %>
+</section>

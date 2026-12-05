@@ -40,15 +40,7 @@
     <% if (area === 'restaurante') { %>
         <%- include('partials/RestauranteNav', { paginaRestaurante: 'cancelaciones', modoRestaurante: 'caja' }) %>
     <% } else { %>
-    <nav class="navbar navbar-dark" style="background:#9062db;">
-        <div class="container">
-            <a class="navbar-brand fw-bold" href="<%= regreso %>"> ZABAVA</a>
-            <% if (area === 'restaurante') { %><a class="btn btn-outline-light btn-sm" href="/ordenes/incidencias">Devoluciones</a><% } %>
-            <a class="btn btn-outline-light btn-sm" href="<%= regreso %>">
-                <i class="bi bi-arrow-left me-1"></i> Regresar al menú
-            </a>
-        </div>
-    </nav>
+        <%- include('partials/GestionRentasNav', { regreso, etiquetaRegreso: 'Regresar al menú' }) %>
     <% } %>
 
     <main class="container py-5">
@@ -72,7 +64,7 @@
                 <button type="button" class="nav-link active" data-filtro="pendientes"><%= area === 'restaurante' ? 'Por cancelar' : 'Reservaciones disponibles' %></button>
                 <button type="button" class="nav-link" data-filtro="historial">Historial de cancelaciones</button>
                 <% if (area !== 'restaurante') { %>
-                    <button type="button" class="nav-link" data-filtro="reagendaciones">Historial de reagendaciones</button>
+                    <button type="button" class="nav-link" data-filtro="reagendaciones"><%= area === 'inflables' ? 'Historial de modificaciones' : 'Historial de reagendaciones' %></button>
                 <% } %>
             </div>
 
@@ -87,7 +79,7 @@
                             <th>Servicio / cliente</th>
                             <th>Fecha</th>
                             <th>Estado</th>
-                            <th>Pago aplicado al servicio</th>
+                            <th><%= area === 'inflables' ? 'Total recibido (incluye garantía)' : 'Pago aplicado al servicio' %></th>
                             <th>Acción / motivo</th>
                         </tr>
                     </thead>
@@ -106,9 +98,9 @@
                                     <% if (r.cancelable && !r.cancelado) { %>
                                         <button type="button" class="btn btn-outline-danger btn-sm abrir-cancelacion"
                                             data-id="<%= r.id %>" data-nombre="<%= r.servicio %>"
-                                            data-estado="<%= r.estado %>" data-reagendable="<%= r.reagendable ? '1' : '0' %>"
+                                            data-inflable="<%= r.inflable_id || '' %>" data-estado="<%= r.estado %>" data-reagendable="<%= r.reagendable ? '1' : '0' %>"
                                             data-inicio="<%= r.inicio_original || '' %>" data-fin="<%= r.fin_original || '' %>" data-bs-toggle="modal" data-bs-target="#modalCancelar">
-                                            <%= r.reagendable ? 'Cancelar / Reagendar' : 'Cancelar' %>
+                                            <%= r.reagendable ? (area === 'inflables' ? 'Cancelar / Modificar' : 'Cancelar / Reagendar') : 'Cancelar' %>
                                         </button>
                                     <% } else { %>
                                         <div class="motivo-historico small"><%= r.motivo || 'Sin motivo histórico registrado.' %></div>
@@ -128,7 +120,7 @@
                                     <div>Anterior: <%= h.inicio_anterior %> — <%= h.fin_anterior %></div>
                                     <div>Nuevo: <%= h.inicio_nuevo %> — <%= h.fin_nuevo %></div>
                                 </td>
-                                <td><span class="badge text-bg-info">Reagendada</span></td>
+                                <td><span class="badge text-bg-info"><%= h.inflable_nuevo ? 'Sustitución' : 'Reagendada' %></span></td>
                                 <td class="small">
                                     <% if (!h.responsable) { %>
                                         <span class="text-muted">Reagendación anterior: sin ajuste registrado</span>
@@ -167,6 +159,14 @@
                                     <% } %>
                                 </td>
                                 <td>
+                                    <% if (h.inflable_nuevo) { %>
+                                        <div><%= h.inflable_anterior %> → <%= h.inflable_nuevo %></div>
+                                        <div>Precio: <%= moneda(h.tarifa_anterior) %> → <%= moneda(h.tarifa_nueva) %></div>
+                                        <div>Saldo al modificar: <%= moneda(h.saldo_pendiente) %></div>
+                                        <% if (Number(h.importe_devolucion) > 0) { %>
+                                            <div class="text-warning">Devolución solicitada: <%= moneda(h.importe_devolucion) %></div>
+                                        <% } %>
+                                    <% } %>
                                     <div class="motivo-historico small"><%= h.motivo %></div>
                                     <div class="small text-muted"><%= fecha(h.fecha) %> · <%= h.empleado %></div>
                                 </td>
@@ -228,18 +228,28 @@
                         <div id="opcionReagendar" class="border rounded p-3 mb-3" hidden>
                             <div class="form-check">
                                 <input type="checkbox" id="reagendar" name="reagendar" value="1" class="form-check-input" disabled>
-                                <label class="form-check-label fw-bold" for="reagendar">¿Se va a reagendar la reservación?</label>
+                                <label class="form-check-label fw-bold" for="reagendar"><%= area === 'inflables' ? '¿Modificar la reservación en lugar de cancelar?' : '¿Se va a reagendar la reservación?' %></label>
                             </div>
                             <fieldset id="nuevaFecha" class="mt-3" hidden disabled>
                                 <p id="horarioOriginal" class="small text-muted"></p>
                                 <label for="fechaReagendar" class="form-label">Nueva fecha del evento</label>
-                                <input type="date" id="fechaReagendar" name="nueva_fecha" class="form-control mb-2" required>
+                                <input type="date" id="fechaReagendar" name="nueva_fecha" class="form-control mb-2" <%= area === 'eventos' ? 'required' : '' %>>
                                 <% if (area === 'eventos') { %>
                                     <label for="horaReagendar" class="form-label">Nueva hora de inicio</label>
                                     <input type="time" id="horaReagendar" name="nueva_hora" class="form-control mb-2" required>
                                     <p class="small text-muted mb-0">Se conserva la duración, el salón, el inflable y los servicios contratados.</p>
                                 <% } else { %>
-                                    <p class="small text-muted mb-0">Se conserva el inflable y el periodo de instalación acordado (incluido el día anterior, si aplica).</p>
+                                    <p class="small text-muted">Deja la fecha vacía para conservarla. Se conserva el periodo de instalación.</p>
+                                    <input type="hidden" name="inflable_original" id="inflableOriginal">
+                                    <label for="inflableNuevo" class="form-label">Inflable de sustitución (opcional)</label>
+                                    <select class="form-select" id="inflableNuevo" name="inflable_nuevo">
+                                        <option value="">Conservar el inflable actual</option>
+                                        <% catalogoInflables.forEach(i => { %>
+                                            <option value="<%= i.id %>"><%= i.nombre %> — <%= moneda(i.precio_completo) %></option>
+                                        <% }) %>
+                                    </select>
+                                    <p class="small text-muted">Se comprobarán fechas, estado físico y precio al confirmar.</p>
+                                    <p class="small text-muted">Si ya existe un contrato emitido, el cambio abre una versión pendiente de emisión y firma. El documento anterior se conserva.</p>
                                 <% } %>
                                 <input type="hidden" id="inicioOriginal" name="inicio_original">
                                 <input type="hidden" id="finOriginal" name="fin_original">
@@ -319,18 +329,19 @@
         const opcionReagendar = document.getElementById('opcionReagendar');
         const reagendar = document.getElementById('reagendar');
         const nuevaFecha = document.getElementById('nuevaFecha');
+        const sustituto = document.getElementById('inflableNuevo');
         const confirmar = document.getElementById('confirmar');
         const botonConfirmar = document.getElementById('botonConfirmar');
 
         function actualizarAccion() {
             const mover = Boolean(reagendar && !reagendar.disabled && reagendar.checked);
             if (nuevaFecha) nuevaFecha.hidden = nuevaFecha.disabled = !mover;
-            document.getElementById('tituloModal').textContent = mover ? 'Reagendar reservación' : 'Cancelar servicio';
+            document.getElementById('tituloModal').textContent = mover ? (sustituto ? 'Modificar reservación' : 'Reagendar reservación') : 'Cancelar servicio';
             document.getElementById('preguntaResponsable').textContent = mover
                 ? '¿Quién solicitó u ocasionó la reagendación?' : '¿Quién ocasionó la cancelación?';
             document.getElementById('textoConfirmar').textContent = mover
-                ? 'Confirmo el cambio de fecha de la reservación.' : 'Confirmo la cancelación definitiva del servicio.';
-            botonConfirmar.textContent = mover ? 'Confirmar reagendación' : 'Confirmar cancelación';
+                ? (sustituto ? 'Confirmo el acuerdo de modificación con el cliente.' : 'Confirmo el cambio de fecha de la reservación.') : 'Confirmo la cancelación definitiva del servicio.';
+            botonConfirmar.textContent = mover ? (sustituto ? 'Confirmar modificación' : 'Confirmar reagendación') : 'Confirmar cancelación';
             botonConfirmar.classList.toggle('btn-danger', !mover);
             botonConfirmar.classList.toggle('btn-primary', mover);
             return mover;
@@ -349,9 +360,9 @@
                 ? cliente.checked
                     ? (ruta.includes('/eventos')
                         ? 'Se retendrá hasta el 50 % del precio contratado, únicamente de los pagos recibidos. Los abonos restantes y el depósito de limpieza se conservan. No se registra un cobro automático.'
-                        : 'Se retendrá hasta el importe del apartado original, únicamente de los pagos recibidos. Los abonos restantes se conservan. No se registra un cobro automático.')
+                        : (sustituto && sustituto.value && !document.getElementById('fechaReagendar').value ? 'Se ajustará el precio al nuevo inflable sin retener el apartado por cambio de fecha. No se registra un cobro automático.' : 'Si cambia la fecha, se retendrá hasta el importe del apartado original. Los abonos restantes se conservan. No se registra un cobro automático.'))
                     : negocio.checked
-                    ? 'Se conservarán los pagos y precios acordados, sin penalización. Se verificará la disponibilidad.'
+                    ? (sustituto ? 'Sin penalización. Si el sustituto cuesta más se conserva el precio; si cuesta menos se ajusta y se solicita devolver el excedente.' : 'Se conservarán los pagos y precios acordados, sin penalización. Se verificará la disponibilidad.')
                     : 'Selecciona al responsable para conocer la política de reagendación.'
                 : negocio.checked
                 ? 'Si hay pagos aplicados, se registrará una solicitud de devolución. No se entregará dinero ahora.'
@@ -368,6 +379,10 @@
                 if (reagendar) {
                     const permitido = boton.dataset.reagendable === '1';
                     opcionReagendar.hidden = reagendar.disabled = !permitido;
+                    if (sustituto) {
+                        document.getElementById('inflableOriginal').value = boton.dataset.inflable;
+                        for (const opcion of sustituto.options) opcion.disabled = opcion.value === boton.dataset.inflable;
+                    }
                     document.getElementById('inicioOriginal').value = boton.dataset.inicio;
                     document.getElementById('finOriginal').value = boton.dataset.fin;
                     document.getElementById('horarioOriginal').textContent = 'Horario actual: ' + boton.dataset.inicio + ' — ' + boton.dataset.fin;
@@ -391,12 +406,28 @@
             }
         }
 
+        const parametros = new URLSearchParams(window.location.search);
+        if (sustituto && parametros.has('renta')) {
+            const boton = [...document.querySelectorAll('.abrir-cancelacion')].find(b => b.dataset.id === parametros.get('renta'));
+            if (boton) {
+                boton.click();
+                negocio.checked = true;
+                if (parametros.get('accion') === 'modificar' && !reagendar.disabled) reagendar.checked = true;
+                actualizarMotivos();
+            }
+        }
         if (reagendar) reagendar.addEventListener('change', () => { confirmar.checked = false; });
         formulario.addEventListener('change', actualizarMotivos);
         formulario.addEventListener('submit', evento => {
             const marcados = Array.from(formulario.querySelectorAll('input[name="motivos[]"]:checked'))
                 .filter(c => !c.closest('fieldset').disabled);
 
+            if (sustituto && !reagendar.disabled && reagendar.checked && !sustituto.value && !document.getElementById('fechaReagendar').value) {
+                evento.preventDefault();
+                error.textContent = 'Selecciona una fecha o un inflable diferente.';
+                error.hidden = false;
+                return;
+            }
             if (!marcados.length || (explicacion.required && !explicacion.value.trim())) {
                 evento.preventDefault();
                 error.textContent = 'Selecciona al menos un motivo y escribe la explicación cuando corresponda.';

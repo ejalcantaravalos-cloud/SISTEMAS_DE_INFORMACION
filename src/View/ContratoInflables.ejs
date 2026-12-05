@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Contratos de inflables | ZABAVA</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/GestionRentas.css">
+</head>
+<body>
+    <%- include('partials/GestionRentasNav', { regreso: '/admin/inflables/caja?seccion=registrados', etiquetaRegreso: 'Mis reservaciones', navegacionInflables: 'contratos' }) %>
+    <% const actual = versiones[0]; const base = '/admin/inflables/caja/reservaciones/' + reserva.reservacion_id; %>
+    <main class="container hb-main py-4">
+        <p class="hb-kicker mb-1">Renta de inflables</p>
+        <h1 class="hb-heading h2">Contratos e historial</h1>
+        <p class="hb-intro">Genera el PDF, imprímelo y registra el documento firmado por el cliente.</p>
+        <% if (aviso) { %><div class="alert alert-success" role="status"><%= aviso %></div><% } %>
+        <section class="hb-panel mb-3">
+            <h2 class="h5">Folio #<%= reserva.reservacion_id %> · <%= reserva.inflable %></h2>
+            <p class="mb-2"><%= reserva.cliente %> · Evento: <%= reserva.fecha_evento %> · <%= reserva.estado %></p>
+            <% if (reserva.estado === 'Reservada' && !actual?.generado && !actual?.firmado && !actual?.fecha_firma) { %>
+                <form method="post" action="<%= base %>/contratos/generar">
+                    <button class="btn btn-primary" type="submit"><i class="bi bi-file-earmark-pdf me-1"></i>Generar contrato <%= actual ? 'V' + actual.version : '' %></button>
+                </form>
+            <% } %>
+            <% if (actual?.generado && reserva.estado !== 'Cancelada' && !actual.firmado && !actual.fecha_firma) { %>
+                <h3 class="h6 mt-3">Registrar versión <%= actual.version %> firmada</h3>
+                <form method="post" action="<%= base %>/contrato" enctype="multipart/form-data">
+                    <input type="hidden" name="version" value="<%= actual.version %>">
+                    <label class="form-label" for="contratoFirmado">PDF firmado</label>
+                    <input class="form-control" id="contratoFirmado" type="file" name="contrato_firmado" accept="application/pdf" required>
+                    <div class="form-check my-3">
+                        <input class="form-check-input" id="confirmarFirma" type="checkbox" name="confirmar_firma" value="1" required>
+                        <label class="form-check-label" for="confirmarFirma">Confirmo que el cliente firmó esta versión del contrato.</label>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Guardar contrato firmado</button>
+                </form>
+            <% } else if (actual?.firmado || actual?.fecha_firma) { %>
+                <p class="text-success mb-0">La versión vigente tiene firma registrada.</p>
+            <% } else if (reserva.estado !== 'Reservada') { %>
+                <p class="text-muted mb-0">No se emiten nuevos contratos para una renta que ya no está reservada.</p>
+            <% } %>
+        </section>
+        <section class="hb-panel">
+            <h2 class="h5">Historial de versiones</h2>
+            <% if (!versiones.length) { %><p class="text-muted mb-0">Todavía no hay contratos registrados.</p><% } else { %>
+                <div class="table-responsive">
+                    <table class="table align-middle mb-0">
+                        <thead><tr><th>Versión</th><th>Folio</th><th>Estado documental</th><th>PDF original</th><th>PDF firmado</th></tr></thead>
+                        <tbody>
+                        <% versiones.forEach((v, i) => { %>
+                            <tr>
+                                <td>V<%= v.version %> · <%= i === 0 && reserva.estado !== 'Cancelada' ? 'Vigente' : 'Histórica' %></td>
+                                <td><%= v.folio %></td>
+                                <td><%= v.firmado || v.fecha_firma ? 'Firma registrada' : v.generado ? 'Pendiente de firma' : 'Pendiente de emisión' %></td>
+                                <td><% if (v.generado) { %><a class="btn btn-sm btn-outline-primary" href="<%= base %>/contratos/<%= v.version %>/pdf" target="_blank" rel="noopener">Abrir / imprimir PDF</a><% } else { %><span class="text-muted">No disponible</span><% } %></td>
+                                <td><% if (v.firmado) { %><a class="btn btn-sm btn-outline-primary" href="<%= base %>/contratos/<%= v.version %>/firmado" target="_blank" rel="noopener">Descargar firmado</a><% } else { %><span class="text-muted">Sin archivo</span><% } %></td>
+                            </tr>
+                        <% }); %>
+                        </tbody>
+                    </table>
+                </div>
+            <% } %>
+            <p class="small text-muted mt-3 mb-0">Las versiones anteriores se conservan. Los PDF firmados permanecen en el almacenamiento privado del sistema.</p>
+        </section>
+    </main>
+</body>
+</html>

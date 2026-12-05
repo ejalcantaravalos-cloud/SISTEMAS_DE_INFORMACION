@@ -2,6 +2,7 @@
 'use strict';
 
 const LimpiezaInflablesModel = require('../models/LimpiezaInflablesModel');
+const Avisos = require('../utils/Avisos');
 
 const RESULTADOS = new Set([
     'DISPONIBLE',
@@ -10,9 +11,7 @@ const RESULTADOS = new Set([
     'FUERA_SERVICIO'
 ]);
 
-// ==========================================
-// MOSTRAR PANTALLA DE LIMPIEZA
-// ==========================================
+// Mostrar pantalla de limpieza
 
 exports.inicio = async (req, res, next) => {
 
@@ -21,15 +20,14 @@ exports.inicio = async (req, res, next) => {
         const inflables =
             await LimpiezaInflablesModel.listar();
 
-        const aviso =
-            req.query.aviso === 'guardado'
-                ? 'Revisión registrada correctamente.'
-                : null;
+        const mensajes = Avisos.obtener(req, {
+            guardado: 'Revisión registrada correctamente.'
+        });
 
         return res.render('VistaLimpiezaInflables', {
             user: req.user,
             inflables,
-            aviso
+            ...mensajes
         });
 
     } catch (error) {
@@ -43,9 +41,7 @@ exports.inicio = async (req, res, next) => {
     }
 };
 
-// ==========================================
-// GUARDAR RESULTADO DE REVISIÓN
-// ==========================================
+// Guardar resultado de revisión
 
 exports.registrarRevision = async (req, res, next) => {
 
@@ -106,12 +102,30 @@ exports.registrarRevision = async (req, res, next) => {
                     );
                 }
 
+        // Los daños solo se registran al recibir una renta
+        const idRecibido = String(req.body.reservacion_id ?? '');
+        const reservacionId = idRecibido === '0' ? null : Number(idRecibido);
+        const condicion = reservacionId === null ? null : String(req.body.condicion || '');
+        const importe = String(req.body.cargo_dano ?? '0').trim();
+        const cargo = Number(importe);
+        if ((reservacionId !== null && (!/^\d+$/.test(idRecibido) ||
+                !Number.isSafeInteger(reservacionId) || reservacionId <= 0)) ||
+            (reservacionId !== null && !['SIN_DANOS', 'DESGASTE', 'DANO_CLIENTE'].includes(condicion)) ||
+            !/^\d{1,10}(\.\d{1,2})?$/.test(importe) ||
+            (cargo > 0 && condicion !== 'DANO_CLIENTE') ||
+            (condicion === 'DANO_CLIENTE' && !observaciones)) {
+            return res.status(400).send('Revisa los datos del daño y su importe.');
+        }
+
         // Registrar revisión
         await LimpiezaInflablesModel.registrar({
             inflableId,
             usuarioId,
             resultado,
-            observaciones
+            observaciones,
+            reservacionId,
+            condicion,
+            cargo
         });
 
         // Regresar a la vista
@@ -120,6 +134,10 @@ exports.registrarRevision = async (req, res, next) => {
         );
 
     } catch (error) {
+
+        if (error.codigo === 'CONFLICTO') {
+            return Avisos.exito(res, '/limpieza/inflables', 'error_conflicto');
+        }
 
         if (error.codigo === 'NO_EXISTE') {
             return res.status(404).send(error.message);

@@ -1,14 +1,16 @@
-/* HelpingBee · gestión de rentas */
+@import url("./ZabavaBase.css");
+
+/* ZABAVA · gestión de rentas */
 
 :root {
     --hb: #9062db;
-    --hb-dark: #6540b2;
+    --hb-dark: #67438d;
     --hb-ink: #303046;
-    --hb-bg: #f8f6fc;
+    --hb-bg: #f8f7fc;
     --hb-line: #e7ddf5;
     --hb-soft: #f0e8fc;
-    --bs-primary: #7546c8;
-    --bs-primary-rgb: 117,70,200;
+    --bs-primary: #67438d;
+    --bs-primary-rgb: 103,67,141;
 }
 
 body {
@@ -191,39 +193,6 @@ body {
     border-color: var(--hb-dark);
 }
 
-.btn-primary,.btn-morado {
-    background: #7546c8;
-    border-color: #7546c8;
-    color: white;
-}
-
-.btn-primary:hover,.btn-morado:hover {
-    background: #6035ae;
-    border-color: #6035ae;
-    color: white;
-}
-
-.btn-outline-primary {
-    color: #6540b2;
-    border-color: #a88bdc;
-}
-
-.btn-outline-primary:hover,.btn-outline-primary.active {
-    background: #7546c8;
-    border-color: #7546c8;
-    color: white;
-}
-
-.form-control:focus,.form-select:focus {
-    border-color: #ab8ae3;
-    box-shadow: 0 0 0 .2rem #9062db25;
-}
-
-.form-check-input:checked {
-    background-color: #7546c8;
-    border-color: #7546c8;
-}
-
 .form-label {
     font-weight: 650;
 }
@@ -404,4 +373,27 @@ body {
     width: 64px;
     height: 64px;
     font-size: 1.8rem;
+}
+
+/* navegación de pagos y resumen de reservaciones */
+.hb-acciones-pagos {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: .65rem;
+    margin-bottom: 1.5rem;
+}
+.hb-acciones-pagos .btn { min-height: 44px; }
+.hb-datos-reserva {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: .5rem 1rem;
+    overflow-wrap: anywhere;
+}
+.hb-datos-reserva dt { color: #716b80; font-size: .78rem; font-weight: 600; }
+.hb-datos-reserva dd { margin-bottom: 0; }
+.hb-importe-reserva { background: #f8f7fc; padding: .75rem; border-radius: .6rem; }
+.hb-contrato-reserva { max-width: 580px; }
+@media (max-width: 576px) {
+    .hb-acciones-pagos .btn { flex: 1 1 100%; }
 }

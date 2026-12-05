@@ -9,7 +9,7 @@ const AREAS = {
         regreso: '/rentas/eventos'
     },
     inflables: {
-        titulo: 'Cancelaciones y reagendaciones de inflables',
+        titulo: 'Cancelaciones y modificaciones de inflables',
         ruta: '/rentas/cancelaciones/inflables',
         regreso: '/rentas/gestion/inflables'
     },
@@ -64,7 +64,8 @@ function prepararDatos(area, body = {}) {
     exigir(body.reagendar === undefined || reagendar, 'Acción inválida.');
     exigir(!reagendar || area !== 'restaurante', 'Los pedidos de comida no se pueden reagendar.');
 
-    if (reagendar) {
+    const sustituto = reagendar && area === 'inflables' && body.inflable_nuevo ? validarId(body.inflable_nuevo) : null;
+    if (reagendar && (area !== 'inflables' || body.nueva_fecha || !sustituto)) {
         exigir(typeof body.nueva_fecha === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.nueva_fecha),
             'Selecciona la nueva fecha.');
         const fecha = new Date(body.nueva_fecha + 'T00:00:00Z');
@@ -76,7 +77,9 @@ function prepararDatos(area, body = {}) {
             'Actualiza la lista antes de reagendar.');
     }
 
+    if (reagendar) exigir(typeof body.inicio_original === 'string' && typeof body.fin_original === 'string', 'Actualiza la lista.');
     return {
+        sustituto, inflableOriginal: reagendar && area === 'inflables' ? validarId(body.inflable_original) : null,
         responsable, motivos, explicacion, reagendar,
         fecha: body.nueva_fecha, hora: body.nueva_hora,
         inicioOriginal: body.inicio_original, finOriginal: body.fin_original
@@ -88,6 +91,7 @@ class CancelacionesController {
     static async listar(area, req, res, errorVisible = null) {
         try {
             const registros = await Model.listar(area);
+            const catalogoInflables = area === 'inflables' ? await Model.catalogoInflables() : [];
             const historialReagendaciones = area === 'restaurante' ? [] : await Model.historialReagendaciones(area);
             if (area === 'restaurante' && req.query.pedido &&
                 !registros.some(r => String(r.id) === String(req.query.pedido) && r.cancelable)) {
@@ -96,7 +100,7 @@ class CancelacionesController {
             const mensajes = Avisos.obtener(req, {
                 cancelado: 'Servicio cancelado correctamente. No se realizó una devolución de dinero.',
                 devolucion_pendiente: 'Cancelación registrada. Solicitud de devolución pendiente.',
-                reagendado: 'Reservación reagendada correctamente. Se conservaron los pagos.',
+                reagendado: 'Reservación modificada correctamente. Consulta los importes y solicitudes en el historial.',
                 reagendado_cliente: 'Reservación reagendada. Consulta el apartado retenido y el saldo pendiente en el historial.',
                 anticipo_reagendado: 'Nuevo anticipo registrado correctamente en tu turno de caja.'
             });
@@ -105,7 +109,7 @@ class CancelacionesController {
                 user: req.user,
                 area,
                 ...AREAS[area],
-                registros,
+                registros, catalogoInflables,
                 historialReagendaciones,
                 motivosCliente: Motivos.cliente,
                 motivosNegocio: Motivos.negocio[area],
@@ -118,7 +122,7 @@ class CancelacionesController {
                 user: req.user,
                 area,
                 ...AREAS[area],
-                registros: [],
+                registros: [], catalogoInflables: [],
                 historialReagendaciones: [],
                 motivosCliente: Motivos.cliente,
                 motivosNegocio: Motivos.negocio[area],
@@ -157,7 +161,8 @@ class CancelacionesController {
             const id = validarId(req.params.id);
             const datos = prepararDatos(area, req.body);
             if (datos.reagendar) {
-                await Model.reagendar(area, id, datos, usuarioId);
+                const resultado = await Model.reagendar(area, id, datos, usuarioId);
+                if (resultado.sustitucion) return Avisos.exito(res, AREAS[area].ruta, 'reagendado');
                 return Avisos.exito(res, AREAS[area].ruta,
                     datos.responsable === 'cliente' ? 'reagendado_cliente' : 'reagendado');
             }

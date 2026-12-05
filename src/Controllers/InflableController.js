@@ -90,6 +90,11 @@ function prepararDatos(body) {
         );
     }
 
+    const garantia = String(body.deposito_garantia ?? '').trim();
+    if (!/^\d{1,10}(\.\d{1,2})?$/.test(garantia)) {
+        throw errorHttp(400, 'Introduce una garantía válida.');
+    }
+
     // Devolver datos preparados
     return {
         nombre: nombre.trim(),
@@ -100,6 +105,7 @@ function prepararDatos(body) {
             ? requisitos_instalacion.trim() || null
             : null,
         precio_completo: precio,
+        deposito_garantia: garantia,
         descripcionImagen: typeof descripcion_imagen === 'string'
             ? descripcion_imagen.trim() || null
             : null
@@ -231,7 +237,8 @@ static async cambiarActivo(req, res) {
                 datos.requisitos,
                 datos.precio_completo,
                 subida?.secure_url || null,
-                datos.descripcionImagen
+                datos.descripcionImagen,
+                datos.deposito_garantia
             );
 
             return res.redirect('/admin/inflables');
@@ -346,7 +353,8 @@ static async eliminar(req, res) {
                 datos.requisitos,
                 datos.precio_completo,
                 subida?.secure_url || null,
-                datos.descripcionImagen
+                datos.descripcionImagen,
+                datos.deposito_garantia
             );
 
             if (!actualizado) {

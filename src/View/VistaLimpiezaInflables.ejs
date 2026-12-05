@@ -16,6 +16,8 @@
         rel="stylesheet"
     >
 
+    <link rel="stylesheet" href="/css/Avisos.css">
+
     <style>
         body {
             background: #f7f8fb;
@@ -89,26 +91,6 @@
             </p>
 
         </div>
-
-        <% if (aviso) { %>
-
-            <div
-                class="alert alert-success alert-dismissible fade show"
-                role="alert"
-            >
-
-                <%= aviso %>
-
-                <button
-                    type="button"
-                    class="btn-close"
-                    data-bs-dismiss="alert"
-                    aria-label="Cerrar aviso"
-                ></button>
-
-            </div>
-
-        <% } %>
 
         <% if (!inflables.length) { %>
 
@@ -255,6 +237,23 @@
                             <% } %>
 
 
+                            <% if (inflable.imagen) { %>
+                                <div class="ratio ratio-4x3 rounded overflow-hidden bg-light">
+                                    <img
+                                        src="<%= inflable.imagen %>"
+                                        alt="<%= inflable.descripcion_imagen || inflable.nombre %>"
+                                        class="object-fit-contain"
+                                        loading="lazy"
+                                    >
+                                </div>
+                            <% } else { %>
+                                <div class="ratio ratio-4x3 rounded bg-light">
+                                    <div class="d-flex align-items-center justify-content-center text-muted small">
+                                        Sin foto registrada
+                                    </div>
+                                </div>
+                            <% } %>
+
                             <!-- HISTORIAL MÁS RECIENTE -->
 
                             <% if (inflable.fecha_revision) { %>
@@ -277,11 +276,50 @@
 
                             <% } %>
 
+                            <% if (inflable.condicion_devolucion) { %>
+                                <div class="small border rounded p-2">
+                                    <strong>Última devolución revisada</strong><br>
+                                    <%= { SIN_DANOS: 'Sin daños', DESGASTE: 'Desgaste normal', DANO_CLIENTE: 'Daño atribuible al cliente' }[inflable.condicion_devolucion] %>
+                                    <% if (Number(inflable.cargo_dano) > 0) { %>
+                                        · Cargo propuesto: $<%= Number(inflable.cargo_dano).toFixed(2) %>
+                                    <% } %>
+                                    <% if (inflable.observaciones) { %>
+                                        <p class="mb-0"><%= inflable.observaciones %></p>
+                                    <% } %>
+                                </div>
+                            <% } %>
+
                             <form
                                 action="/limpieza/inflables/<%= inflable.id %>/revision"
                                 method="POST"
                                 class="mt-auto pt-2"
                             >
+
+                                <input type="hidden" name="reservacion_id"
+                                       value="<%= inflable.reservacion_pendiente_id || 0 %>">
+                                <% if (inflable.evento_pendiente) { %>
+                                    <p class="small fw-semibold mb-2">
+                                        Folio #<%= inflable.folio_pendiente %> · Renta #<%= inflable.reservacion_pendiente_id %><br>
+                                        <%= inflable.cliente_pendiente %> · Evento: <%= inflable.fecha_evento %>
+                                    </p>
+                                    <label class="form-label" for="condicion-<%= inflable.id %>">Condiciones de devolución</label>
+                                    <select id="condicion-<%= inflable.id %>" name="condicion"
+                                            class="form-select mb-2" data-condicion required>
+                                        <option value="" disabled selected>Selecciona</option>
+                                        <option value="SIN_DANOS">Sin daños</option>
+                                        <option value="DESGASTE">Desgaste normal</option>
+                                        <option value="DANO_CLIENTE">Daño atribuible al cliente</option>
+                                    </select>
+                                    <div data-cargo hidden>
+                                        <label class="form-label" for="cargo-<%= inflable.id %>">Cargo propuesto por daños ($)</label>
+                                        <input id="cargo-<%= inflable.id %>" name="cargo_dano" type="number"
+                                               min="0" max="9999999999.99" step="0.01" value="0"
+                                               class="form-control mb-2" disabled>
+                                        <p class="small text-muted">Deja 0 si no corresponde cobrar. Justifica el daño en observaciones.</p>
+                                    </div>
+                                <% } else { %>
+                                    <p class="small text-muted mb-2">Revisión general, sin cargo a clientes.</p>
+                                <% } %>
 
                                 <label
                                     for="resultado-<%= inflable.id %>"
@@ -347,7 +385,7 @@
                                     maxlength="2000"
                                 ></textarea>
                                 <small class="text-muted">
-                                        La observaciones son obligatorias cuando
+                                        Las observaciones son obligatorias si hay daños atribuibles al cliente o cuando
                                         el inflable requiere mantenimiento o se
                                         encuentra fuera de servicio.
                                 </small>
@@ -380,5 +418,7 @@
         src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
     ></script>
 
+    <%- include('partials/Aviso') %>
+    <script src="/js/RevisionInflables.js"></script>
 </body>
 </html>

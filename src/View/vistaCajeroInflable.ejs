@@ -11,136 +11,11 @@
 
     <!-- Bootstrap 5 -->
     <link
-        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css"
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
         rel="stylesheet"
     >
 
-    <style>
-    body {
-        background: #f5f7fb;
-    }
-
-    .panel {
-        border: 1px solid #e6e9f0;
-        border-radius: 14px;
-        box-shadow: 0 3px 12px #182b4b0a;
-    }
-
-    .calendario {
-        display: grid;
-        grid-template-columns: repeat(7, minmax(0, 1fr));
-        gap: 6px;
-    }
-
-    .nombre-dia {
-        text-align: center;
-        font-size: .77rem;
-        color: #6c757d;
-        font-weight: 600;
-    }
-
-    .dia {
-        min-height: 72px;
-        border: 1px solid #dee2e6;
-        border-radius: 9px;
-        background: white;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 3px;
-        padding: 7px;
-    }
-
-    .dia:hover,
-            .dia:focus {
-        border-color: #0d6efd;
-    }
-
-    .dia.selected {
-        outline: 2px solid #0d6efd;
-    }
-
-    .dia.con-evento {
-        background: #eef5ff;
-    }
-
-    .dia.con-instalacion {
-        border-left: 4px solid #f0ad4e;
-    }
-
-    .dia.fuera {
-        opacity: .3;
-        pointer-events: none;
-    }
-
-    .dia small {
-        font-size: .65rem;
-        line-height: 1.1;
-    }
-
-    .foto {
-        width: 100%;
-        height: 150px;
-        object-fit: cover;
-        border-radius: 10px;
-    }
-
-    .sin-foto {
-        height: 150px;
-        border-radius: 10px;
-        background: #eef1f5;
-        display: grid;
-        place-items: center;
-        color: #6c757d;
-    }
-
-    .reserva-item {
-        border: 1px solid #e9ecef;
-        border-radius: 10px;
-        padding: 12px;
-        margin-top: 10px;
-    }
-
-    @media (max-width: 576px) {
-        .dia {
-            min-height: 55px;
-            padding: 4px;
-        }
-
-        .dia small {
-            font-size: .55rem;
-        }
-    }
-
-    body {
-        background: #f8f6fc;
-    }
-
-    .dia.con-evento {
-        background: #f0e8fc;
-    }
-
-    .dia.selected {
-        outline: 2px solid #9062db;
-    }
-
-    .dia:hover,.dia:focus {
-        border-color: #9062db;
-    }
-
-    .reserva-item {
-        border-color: #e7ddf5;
-    }
-
-    .elegir-inflable.active {
-        background: #7546c8;
-        color: white;
-    }
-
-    .foto {
-        height: 145px;
-    }
-</style>
+    <link rel="stylesheet" href="/css/CajaInflables.css">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/css/GestionRentas.css">
 </head>
@@ -155,7 +30,14 @@
     <p class="hb-kicker mb-1">Trampolines e inflables</p>
     <h1 id="tituloSeccion" class="hb-heading h2">Renta de inflables</h1>
     <p id="descripcionSeccion" class="hb-intro">Selecciona una sección para continuar.</p>
-    <div class="hb-tabs"><a data-seccion="nueva" href="/admin/inflables/caja?seccion=nueva"><i class="bi bi-calendar-plus me-1"></i>Nueva reservación</a><a data-seccion="disponibilidad" href="/admin/inflables/caja?seccion=disponibilidad"><i class="bi bi-calendar-week me-1"></i>Disponibilidad</a><a data-seccion="registrados" href="/admin/inflables/caja?seccion=registrados"><i class="bi bi-clipboard-check me-1"></i>Mis reservaciones</a>
+    <div class="hb-tabs">
+        <a data-seccion="nueva" href="/admin/inflables/caja?seccion=nueva"><i class="bi bi-calendar-plus me-1"></i>Nueva reservación</a>
+        <a data-seccion="disponibilidad" href="/admin/inflables/caja?seccion=disponibilidad"><i class="bi bi-calendar-week me-1"></i>Disponibilidad</a>
+        <a data-seccion="registrados" href="/admin/inflables/caja?seccion=registrados"><i class="bi bi-clipboard-check me-1"></i>Mis reservaciones</a>
+        <a href="/rentas?seccion=pagos&amp;origen=inflables"><i class="bi bi-wallet2 me-1"></i>Pagos y anticipos</a>
+        <% if (typeof user !== 'undefined' && Array.isArray(user.roles) && user.roles.some(rol => ['Administrador', 'Cajero rentas'].includes(rol))) { %>
+            <a href="/rentas?seccion=pagos&amp;origen=inflables&amp;panel=garantias"><i class="bi bi-shield-check me-1"></i>Garantías y cierre económico</a>
+        <% } %>
     </div>
     <!-- MENSAJE DE ÉXITO -->
     <% if (aviso) { %>
@@ -258,6 +140,24 @@
 
 
     <section id="zonaRegistrados" class="hb-panel mb-4" hidden>
+        <div class="row justify-content-center g-2 mb-4">
+            <div class="col-6 col-sm-4 col-lg-3">
+                <button type="button" class="btn btn-outline-primary w-100 py-2" data-panel-reserva="panelIncidencias" aria-controls="panelIncidencias" aria-expanded="false">
+                    <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i> Incidencias
+                </button>
+            </div>
+            <div class="col-6 col-sm-4 col-lg-3">
+                <button type="button" class="btn btn-outline-primary w-100 py-2" data-panel-reserva="panelCargosDano" aria-controls="panelCargosDano" aria-expanded="false">
+                    <i class="bi bi-receipt me-1" aria-hidden="true"></i> Cargos por daño
+                </button>
+            </div>
+        </div>
+        <div id="panelIncidencias" class="mb-4" hidden>
+            <%- include('partials/IncidenciasInflables', { incidencias }) %>
+        </div>
+        <div id="panelCargosDano" class="mb-4" hidden>
+            <%- include('partials/CargosRevisionInflables', { cargosRevision }) %>
+        </div>
         <div class="d-flex justify-content-between gap-2 flex-wrap align-items-center mb-3">
             <h2 class="h5 fw-bold mb-0">Reservaciones del mes</h2><span id="totalRegistrados" class="text-muted small"></span>
         </div>
@@ -285,7 +185,6 @@
                         <% inflables.forEach(inf => { %>
 
                             <% const bloqueado = [
-                                'REQUIERE_LIMPIEZA',
                                 'MANTENIMIENTO',
                                 'FUERA_SERVICIO'
                             ].includes(inf.ultima_revision); %>
@@ -335,6 +234,7 @@
                                         ) %>
                                     </div>
 
+                                    <div class="small text-muted">Garantía: $<%= Number(inf.deposito_garantia).toFixed(2) %></div>
                                     <div class="small text-muted">
                                         Anticipo mínimo:
 
@@ -359,8 +259,9 @@
                                             de rentarse
                                         </div>
 
+                                    <% } else if (inf.ultima_revision === 'REQUIERE_LIMPIEZA') { %>
+                                        <div class="text-warning small mt-1">Pendiente de limpieza. Consulta las fechas futuras.</div>
                                     <% } %>
-
 
                                     <!-- SELECCIONAR -->
                                     <button
@@ -372,6 +273,7 @@
                                         data-id="<%= inf.id %>"
                                         data-nombre="<%= inf.nombre %>"
                                         data-precio="<%= inf.precio_completo %>"
+                                        data-garantia="<%= inf.deposito_garantia %>"
 
                                         <%= bloqueado ? 'disabled' : '' %>
                                     >
@@ -422,6 +324,8 @@
                             id="inflableId"
                             required
                         >
+
+                        <input type="hidden" name="garantia_mostrada" id="garantiaMostradaValor">
 
                         <div
                             class="alert alert-secondary small"
@@ -718,6 +622,7 @@
                             </strong>
                         </p>
 
+                        <p class="mb-1 small">Garantía antes de la entrega: <strong id="garantiaMostrada">—</strong></p>
                         <p class="small text-muted">
                             El anticipo mínimo depende de
                             la política del negocio.
@@ -817,25 +722,9 @@
                     </form>
 
 
-                    <!-- FUNCIONES DE SPRINT FUTURO -->
-                    <div class="d-flex flex-wrap gap-2 mt-3">
-
-                        <button
-                            class="btn btn-outline-secondary btn-sm"
-                            disabled
-                            title="Disponible en un sprint posterior">
-                            Cancelar Renta (próximamente)
-                        </button>
-
-                        <button
-                            class="btn btn-outline-secondary btn-sm"
-                            disabled
-                            title="Disponible en un sprint posterior">
-                            Generar / Imprimir Contrato
-                            (próximamente)
-                        </button>
-
-                    </div>
+                    <p class="small text-muted mt-3 mb-0">
+                        Después de registrar la renta, consulta sus contratos y modificaciones desde Mis reservaciones.
+                    </p>
 
                 </div>
             </div>
@@ -853,7 +742,10 @@
 (() => {
     const base = '/admin/inflables/caja';
     const paramsVista = new URLSearchParams(location.search);
-    const seccion = ['nueva', 'disponibilidad', 'registrados'].includes(paramsVista.get('seccion')) ? paramsVista.get('seccion') : 'disponibilidad';
+    const regresoIncidencia = ['contacto', 'incidencia'].includes(paramsVista.get('ok'));
+    const seccion = ['nueva', 'disponibilidad', 'registrados'].includes(paramsVista.get('seccion'))
+        ? paramsVista.get('seccion')
+        : regresoIncidencia ? 'registrados' : 'disponibilidad';
     const titulos = { nueva: ['Nueva reservación', 'Selecciona un inflable, confirma la disponibilidad y registra la renta.'], disponibilidad: ['Disponibilidad de inflables', 'Consulta los eventos e instalaciones por fecha, sin abrir una reservación.'], registrados: ['Mis reservaciones', 'Consulta los registros del mes y sus datos.'] };
     document.getElementById('tituloSeccion').textContent = titulos[seccion][0];
     document.getElementById('descripcionSeccion').textContent = titulos[seccion][1];
@@ -897,13 +789,6 @@
         return new Date(`${s}T12:00:00`)
             .toLocaleDateString('es-MX', { dateStyle: 'long' });
     }
-    // CONFIGURACIÓN DEL CAMPO PDF
-
-    function configurarPDF(campo) {
-        campo.accept = 'application/pdf';
-        campo.required = true;
-        campo.className = 'form-control form-control-sm';
-    }
     // MOSTRAR UNA RESERVACIÓN EN EL LISTADO
 
     function detalleReserva(r, tipo) {
@@ -914,48 +799,51 @@
         titulo.textContent =
             `${tipo}: ${r.inflable} · ${r.estado}`;
         cont.appendChild(titulo);
-        const datos = document.createElement('div');
-        datos.className = 'small mt-1';
+        // separamos los datos del evento de sus importes
+        function mostrarDatos(campos, clase = '') {
+            const datos = document.createElement('dl');
+            datos.className = 'hb-datos-reserva small mt-2 mb-2 ' + clase;
+            campos.forEach(([etiqueta, valor]) => {
+                const grupo = document.createElement('div');
+                const nombre = document.createElement('dt');
+                const contenido = document.createElement('dd');
+                nombre.textContent = etiqueta;
+                contenido.textContent = valor;
+                grupo.append(nombre, contenido);
+                datos.appendChild(grupo);
+            });
+            cont.appendChild(datos);
+        }
         const pagado = Number(r.pagado || 0);
         const precio = Number(r.tarifa_acordada);
         const saldo = Math.max(0, precio - pagado);
-        datos.textContent =
-            `Folio: #${r.reservacion_id || "—"} · Cliente: ${r.cliente} · ` +
-                `Tel: ${r.telefono || '—'} · ` +
-                `Evento: ${r.tipo_evento || r.nombre_evento || '—'} · ` +
-                `Instalación: ${r.fecha_instalacion} · ` +
-                `Dirección: ${r.direccion_instalacion || '—'} · ` +
-                `Precio: $${precio.toFixed(2)} · ` +
-                `Pagado: $${pagado.toFixed(2)} · ` +
-                `Saldo: $${saldo.toFixed(2)}`;
-        cont.appendChild(datos);
-        const contrato = document.createElement('div');
-        contrato.className = 'small mt-2';
-        contrato.textContent = r.contrato_firmado
-            ? '✅ Contrato firmado registrado'
-            : 'Pendiente de contrato firmado';
-        cont.appendChild(contrato);
-        // MOSTRAR FORMULARIO DE PDF SI NO ESTÁ REGISTRADO
-        if (seccion === 'registrados' && !Number(r.contrato_firmado)) {
-            const form = document.createElement('form');
-            form.method = 'POST';
-            form.enctype = 'multipart/form-data';
-            form.action =
-                `${base}/reservaciones/` +
-                    `${Number(r.reservacion_id)}/contrato`;
-            form.className = 'mt-2';
-            const campo = document.createElement('input');
-            campo.type = 'file';
-            campo.name = 'contrato_firmado';
-            configurarPDF(campo);
-            const boton = document.createElement('button');
-            boton.type = 'submit';
-            boton.className =
-                'btn btn-sm btn-outline-primary mt-2';
-            boton.textContent =
-                'Subir Contrato Firmado (PDF)';
-            form.append(campo, boton);
-            cont.appendChild(form);
+        mostrarDatos([
+            ['Folio', '#' + (r.reservacion_id || '—')],
+            ['Cliente', r.cliente || '—'],
+            ['Teléfono', r.telefono || '—'],
+            ['Evento', r.tipo_evento || r.nombre_evento || '—'],
+            ['Instalación', r.fecha_instalacion || '—'],
+            ['Dirección', r.direccion_instalacion || '—']
+        ]);
+        mostrarDatos([
+            ['Precio', '$' + precio.toFixed(2)],
+            ['Pagado', '$' + pagado.toFixed(2)],
+            ['Saldo', '$' + saldo.toFixed(2)]
+        ], 'hb-importe-reserva');
+        if (r.incluido_en_reservacion_salon_id == null) {
+            const contrato = document.createElement('div');
+            contrato.className = 'small mt-2';
+            contrato.textContent = Number(r.contrato_firmado)
+                ? 'Contrato vigente firmado'
+                : Number(r.contrato_generado) ? 'Pendiente de firma' : 'Pendiente de generar contrato';
+            cont.appendChild(contrato);
+            if (seccion === 'registrados') {
+                const enlace = document.createElement('a');
+                enlace.className = 'btn btn-sm btn-outline-primary mt-2';
+                enlace.href = `${base}/reservaciones/${Number(r.reservacion_id)}/contratos`;
+                enlace.textContent = 'Contratos e historial';
+                cont.appendChild(enlace);
+            }
         }
         return cont;
     }
@@ -1125,6 +1013,8 @@
                 style: 'currency',
                 currency: 'MXN'
             });
+            document.getElementById('garantiaMostradaValor').value = boton.dataset.garantia;
+            document.getElementById('garantiaMostrada').textContent = Number(boton.dataset.garantia).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
             document.getElementById('anticipo').max = boton.dataset.precio;
             document.getElementById('seccionReserva').scrollIntoView({
                 behavior: 'smooth',
@@ -1158,8 +1048,8 @@
                         ? 'text-success'
                         : 'text-danger');
             mensaje.textContent = datos.disponible
-                ? `Disponible. Instalación: ${datos.fecha_instalacion}`
-                : 'No disponible: reservado, deshabilitado o pendiente de revisión.';
+                ? `Disponible. Instalación: ${datos.fecha_instalacion}${datos.aviso ? ". " + datos.aviso : ""}`
+                : 'No disponible: revisa el estado y el margen de dos días entre rentas.';
         }
         catch (error) {
             mensaje.textContent = error.message;
@@ -1200,7 +1090,7 @@
             const j = await r.json();
             if (!r.ok)
                 throw new Error(j.error || 'No se pudo consultar.');
-            resultado.textContent = j.disponible ? 'Disponible. Instalación: ' + j.fecha_instalacion : 'No disponible: reservado, deshabilitado o pendiente de revisión.';
+            resultado.textContent = j.disponible ? 'Disponible. Instalación: ' + j.fecha_instalacion + (j.aviso ? '. ' + j.aviso : '') : 'No disponible: revisa el estado y el margen de dos días entre rentas.';
             resultado.className = 'small mt-2 ' + (j.disponible ? 'text-success' : 'text-danger');
         }
         catch (e) {
@@ -1218,6 +1108,7 @@
 })();
 
 </script>
+<script src="/js/PanelesReservacionesInflables.js"></script>
 
 </body>
 </html>

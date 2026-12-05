@@ -1,5 +1,7 @@
 
 const db = require('../Database/db').promise();
+const Disponibilidad = require('./DisponibilidadInflablesModel');
+const LimpiezaInflablesModel = require('./LimpiezaInflablesModel');
 
 function fallo(mensaje, status = 400) {
     const error = new Error(mensaje);
@@ -74,6 +76,30 @@ function anticipoMinimo(precio) {
 
 
 class CajaInflablesModel {
+    static async incidenciasPendientes() {
+        return require('./IncidenciasServiciosModel').listarInflables(db);
+    }
+
+
+    static async registrarContacto(id, usuarioId, observaciones) {
+        const guardado = await require('./IncidenciasServiciosModel').registrarContacto(db, id, usuarioId, observaciones);
+        if (!guardado) throw fallo('La incidencia ya fue atendida o cambió.', 409);
+    }
+
+    static async confirmarReparacion(id, usuarioId) {
+        const c = await db.getConnection();
+        try {
+            await c.beginTransaction();
+            const resultado = await require('./IncidenciasServiciosModel').confirmarReparacion(c, id, usuarioId);
+            if (!resultado) throw fallo('La incidencia ya cambió o el inflable todavía no está disponible.', 409);
+            await c.commit();
+        } catch (error) {
+            await c.rollback();
+            throw error;
+        } finally {
+            c.release();
+        }
+    }
 
     // CATÁLOGO PARA EL CAJERO
     static async catalogo() {
@@ -86,7 +112,13 @@ class CajaInflablesModel {
                 j.alto_m,
                 j.requisitos_instalacion,
                 j.precio_completo,
+                j.deposito_garantia,
                 i.url AS imagen,
+
+                EXISTS (
+                    SELECT 1 FROM reservacion_inflable ri
+                    WHERE ri.inflable_id = j.id AND ${LimpiezaInflablesModel.condicionPendiente}
+                ) AS pendiente_revision,
 
                 (SELECT r.resultado
                  FROM revision_inflable r
@@ -104,17 +136,41 @@ class CajaInflablesModel {
                 )
 
              WHERE j.activo = 1
-             ORDER BY j.nombre`
+             ORDER BY j.nombre`,
+            [LimpiezaInflablesModel.ahoraLocal()]
         );
 
         return filas.map(f => ({
             ...f,
+            ultima_revision: Number(f.pendiente_revision) &&
+                !['MANTENIMIENTO', 'FUERA_SERVICIO'].includes(f.ultima_revision)
+                ? 'REQUIERE_LIMPIEZA' : f.ultima_revision,
             anticipo_minimo: anticipoMinimo(
                 f.precio_completo
             )
         }));
     }
 
+
+    // Consultar los daños reportados por limpieza, sin modificar los pagos
+    static async cargosRevision() {
+        const [filas] = await db.query(`
+            SELECT ri.id AS renta_id, ri.reservacion_id, j.nombre AS inflable,
+                c.nombre AS cliente, rv.cargo_dano, rv.observaciones,
+                u.nombre AS encargado, rv.fecha
+            FROM revision_inflable rv
+            JOIN reservacion_inflable ri ON ri.id = rv.reservacion_inflable_id
+            JOIN juegos_inflables j ON j.id = ri.inflable_id
+            JOIN reservaciones r ON r.id = ri.reservacion_id
+            JOIN clientes c ON c.id = r.cliente_id
+            JOIN usuarios u ON u.id = rv.usuario_id
+            WHERE rv.condicion_devolucion = 'DANO_CLIENTE' AND rv.cargo_dano > 0
+              AND rv.fecha_cierre_economico IS NULL
+            ORDER BY rv.id DESC
+            LIMIT 100
+        `);
+        return filas;
+    }
 
     // CONSULTAR RESERVACIONES DE UN MES
     static async reservasDelMes(mes) {
@@ -168,14 +224,13 @@ class CajaInflablesModel {
                    AND cp.codigo IN ('ANTICIPO', 'SALDO', 'TOTAL')
                 ) AS pagado,
 
-                EXISTS(
-                    SELECT 1
-                    FROM contrato ct
-                    WHERE ct.reservacion_id =
-                        ri.reservacion_id
-                      AND ct.tipo = 'INFLABLE'
-                      AND ct.archivo_pdf_url IS NOT NULL
-                ) AS contrato_firmado
+                COALESCE((SELECT ct.archivo_pdf_url IS NOT NULL
+                    FROM contrato ct WHERE ct.reservacion_id = ri.reservacion_id
+                    AND ct.tipo = 'INFLABLE' ORDER BY ct.version DESC LIMIT 1), 0) AS contrato_firmado,
+                COALESCE((SELECT ct.archivo_pdf_generado IS NOT NULL
+                    FROM contrato ct WHERE ct.reservacion_id = ri.reservacion_id
+                    AND ct.tipo = 'INFLABLE' ORDER BY ct.version DESC LIMIT 1), 0) AS contrato_generado,
+                ri.incluido_en_reservacion_salon_id
 
              FROM reservacion_inflable ri
 
@@ -211,58 +266,9 @@ class CajaInflablesModel {
     ) {
         const rango = periodo(fechaEvento, diaAnterior);
 
-        const [filas] = await db.query(
-            `SELECT
-                j.activo,
-
-                (SELECT r.resultado
-                 FROM revision_inflable r
-                 WHERE r.inflable_id = j.id
-                 ORDER BY r.fecha DESC, r.id DESC
-                 LIMIT 1) AS ultima_revision,
-
-                EXISTS(
-                    SELECT 1
-                    FROM reservacion_inflable ri
-                    WHERE ri.inflable_id = j.id
-                      AND ri.estado IN (
-                          'Reservada', 'En uso'
-                      )
-                      AND ri.inicio < ?
-                      AND ri.fin > ?
-                ) AS ocupada
-
-             FROM juegos_inflables j
-             WHERE j.id = ?`,
-            [
-                rango.fin,
-                rango.inicio,
-                inflableId
-            ]
-        );
-
-        if (!filas.length) {
-            throw fallo('Inflable inexistente.', 404);
-        }
-
-        const info = filas[0];
-
-        const requiereRevision = [
-            'REQUIERE_LIMPIEZA',
-            'MANTENIMIENTO',
-            'FUERA_SERVICIO'
-        ].includes(info.ultima_revision);
-
-        return {
-            disponible:
-                Boolean(info.activo) &&
-                !info.ocupada &&
-                !requiereRevision,
-
-            ocupada: Boolean(info.ocupada),
-            requiere_revision: requiereRevision,
-            fecha_instalacion: rango.fechaInstalacion
-        };
+        const info = await Disponibilidad.consultar(db, inflableId, rango.inicio, rango.fin);
+        if (!info) throw fallo('Inflable inexistente.', 404);
+        return { ...info, fecha_instalacion: rango.fechaInstalacion };
     }
 
 
@@ -281,7 +287,7 @@ class CajaInflablesModel {
             // Bloquear el inflable para evitar
             // dos registros simultáneos incompatibles
             const [inflables] = await conexion.query(
-                `SELECT id, activo, precio_completo
+                `SELECT id, activo, precio_completo, deposito_garantia
                  FROM juegos_inflables
                  WHERE id = ?
                  FOR UPDATE`,
@@ -298,56 +304,19 @@ class CajaInflablesModel {
                 );
             }
 
-            // Comprobar última revisión
-            const [revisiones] = await conexion.query(
-                `SELECT resultado
-                 FROM revision_inflable
-                 WHERE inflable_id = ?
-                 ORDER BY fecha DESC, id DESC
-                 LIMIT 1`,
-                [datos.inflable_id]
-            );
-
-            if (
-                revisiones.length &&
-                [
-                    'REQUIERE_LIMPIEZA',
-                    'MANTENIMIENTO',
-                    'FUERA_SERVICIO'
-                ].includes(revisiones[0].resultado)
-            ) {
-                throw fallo(
-                    'El inflable necesita limpieza o revisión antes de rentarse.',
-                    409
-                );
-            }
-
-            // Evitar reservar periodos ocupados
-            const [choques] = await conexion.query(
-                `SELECT id
-                 FROM reservacion_inflable
-                 WHERE inflable_id = ?
-                   AND estado IN ('Reservada','En uso')
-                   AND inicio < ?
-                   AND fin > ?
-                 LIMIT 1`,
-                [
-                    datos.inflable_id,
-                    rango.fin,
-                    rango.inicio
-                ]
-            );
-
-            if (choques.length) {
-                throw fallo(
-                    'Ese inflable ya está reservado en el periodo.',
-                    409
-                );
+            // Revisar fechas y estado físico con la misma regla del calendario
+            const disponibilidad = await Disponibilidad.consultar(conexion, datos.inflable_id, rango.inicio, rango.fin);
+            if (!disponibilidad?.disponible) {
+                throw fallo('Inflable no disponible: revisa el estado, las fechas y el margen de limpieza.', 409);
             }
 
             const precio = Number(
                 inflables[0].precio_completo
             );
+
+            if (Number(datos.garantia_mostrada) !== Number(inflables[0].deposito_garantia)) {
+                throw fallo('La garantía cambió. Actualiza el catálogo antes de reservar.', 409);
+            }
 
             const minimo = anticipoMinimo(precio);
 
@@ -465,12 +434,13 @@ class CajaInflablesModel {
                     inicio,
                     fin,
                     tarifa_acordada,
+                    garantia_acordada,
                     direccion_instalacion,
                     referencias_ubicacion,
                     tipo_lugar,
                     fecha_instalacion
                  )
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     reservacion.insertId,
                     datos.inflable_id,
@@ -478,6 +448,7 @@ class CajaInflablesModel {
                     rango.inicio,
                     rango.fin,
                     precio,
+                    inflables[0].deposito_garantia,
                     datos.direccion,
                     datos.referencias || null,
                     datos.tipo_lugar,
@@ -585,122 +556,6 @@ class CajaInflablesModel {
     }
 
 
-    // CONSULTAR DOCUMENTO DE UNA RESERVACIÓN
-    static async datosContrato(reservacionId) {
-        const [filas] = await db.query(
-            `SELECT
-                r.id,
-                ct.id AS contrato_id,
-                ct.archivo_pdf_url
-
-             FROM reservaciones r
-
-             JOIN reservacion_inflable ri
-                ON ri.reservacion_id = r.id
-
-             LEFT JOIN contrato ct
-                ON ct.reservacion_id = r.id
-                AND ct.tipo = 'INFLABLE'
-                AND ct.version = 1
-
-             WHERE r.id = ?
-             LIMIT 1`,
-            [reservacionId]
-        );
-
-        return filas[0] || null;
-    }
-
-
-    // REGISTRAR PDF DEL CONTRATO FIRMADO
-    static async guardarContratoFirmado(
-        reservacionId,
-        usuarioId,
-        url
-    ) {
-        const conexion = await db.getConnection();
-
-        try {
-            await conexion.beginTransaction();
-
-            const [reservas] = await conexion.query(
-                `SELECT r.id
-                 FROM reservaciones r
-                 JOIN reservacion_inflable ri
-                    ON ri.reservacion_id = r.id
-                 WHERE r.id = ?
-                 FOR UPDATE`,
-                [reservacionId]
-            );
-
-            if (!reservas.length) {
-                throw fallo(
-                    'Reservación inexistente.',
-                    404
-                );
-            }
-
-            const [contratos] = await conexion.query(
-                `SELECT id, archivo_pdf_url
-                 FROM contrato
-                 WHERE reservacion_id = ?
-                   AND tipo = 'INFLABLE'
-                   AND version = 1
-                 LIMIT 1
-                 FOR UPDATE`,
-                [reservacionId]
-            );
-
-            if (contratos[0]?.archivo_pdf_url) {
-                throw fallo(
-                    'Ya se registró un contrato firmado.',
-                    409
-                );
-            }
-
-            if (contratos.length) {
-
-                await conexion.query(
-                    `UPDATE contrato
-                     SET archivo_pdf_url = ?,
-                         fecha_firma = NOW()
-                     WHERE id = ?`,
-                    [url, contratos[0].id]
-                );
-
-            } else {
-
-                await conexion.query(
-                    `INSERT INTO contrato
-                     (
-                        reservacion_id,
-                        usuario_id,
-                        folio,
-                        tipo,
-                        version,
-                        archivo_pdf_url,
-                        fecha_firma
-                     )
-                     VALUES (?, ?, ?, 'INFLABLE', 1, ?, NOW())`,
-                    [
-                        reservacionId,
-                        usuarioId,
-                        `INF-${reservacionId}-${Date.now()}`,
-                        url
-                    ]
-                );
-            }
-
-            await conexion.commit();
-
-        } catch (error) {
-            await conexion.rollback();
-            throw error;
-
-        } finally {
-            conexion.release();
-        }
-    }
 }
 
 module.exports = CajaInflablesModel;

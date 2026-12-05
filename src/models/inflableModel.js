@@ -43,7 +43,8 @@ static async obtenerTodos() {
         requisitos_instalacion,
         precio_completo,
         imagen_url = null,
-        descripcion_imagen = null
+        descripcion_imagen = null,
+        deposito_garantia = 0
     ) {
         const conexion =
             typeof db.getConnection === 'function'
@@ -56,15 +57,16 @@ static async obtenerTodos() {
             const [result] = await conexion.query(
                 `INSERT INTO juegos_inflables
                  (nombre, largo_m, ancho_m, alto_m,
-                  requisitos_instalacion, precio_completo)
-                 VALUES (?, ?, ?, ?, ?, ?)`,
+                  requisitos_instalacion, precio_completo, deposito_garantia)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)`,
                 [
                     nombre,
                     largo_m,
                     ancho_m,
                     alto_m,
                     requisitos_instalacion,
-                    precio_completo
+                    precio_completo,
+                    deposito_garantia
                 ]
             );
 
@@ -109,7 +111,8 @@ static async obtenerTodos() {
         requisitos_instalacion,
         precio_completo,
         imagen_url = null,
-        descripcion_imagen = null
+        descripcion_imagen = null,
+        deposito_garantia = 0
     ) {
         const conexion =
             typeof db.getConnection === 'function'
@@ -141,7 +144,8 @@ static async obtenerTodos() {
                      ancho_m = ?,
                      alto_m = ?,
                      requisitos_instalacion = ?,
-                     precio_completo = ?
+                     precio_completo = ?,
+                     deposito_garantia = ?
                  WHERE id = ?`,
                 [
                     nombre,
@@ -150,6 +154,7 @@ static async obtenerTodos() {
                     alto_m,
                     requisitos_instalacion,
                     precio_completo,
+                    deposito_garantia,
                     id
                 ]
             );

@@ -58,7 +58,7 @@
 <body>
     <%- include('partials/RestauranteNav', { paginaRestaurante: 'caja', modoRestaurante: 'caja' }) %>
 
-    <main class="container-fluid px-4 pb-5">
+    <main class="container-fluid px-3 px-lg-4 py-4">
         <div class="mb-4">
             <h1 class="h3 fw-bold mb-1"><%= edicion ? `Editar orden #${edicion.id}` : 'Toma de órdenes' %></h1>
             <% if (edicion) { %><p class="text-warning-emphasis">Solo se puede guardar mientras siga enviada. Los precios se validan con el menú vigente.</p><a href="/ordenes/pedidos" class="btn btn-outline-secondary btn-sm mb-2">Salir sin guardar</a><% } %>

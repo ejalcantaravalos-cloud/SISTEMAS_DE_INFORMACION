@@ -38,6 +38,14 @@ router.get(
 );
 
 
+router.post('/inflables/caja/incidencias/:id/contacto',
+    authController.hasRole(['Administrador', 'Cajero rentas']),
+    RentaInflablesController.registrarContacto);
+
+router.post('/inflables/caja/incidencias/:id/reparacion',
+    authController.hasRole(['Administrador', 'Cajero rentas']),
+    RentaInflablesController.confirmarReparacion);
+
 router.get(
     '/inflables/caja/eventos',
     RentaInflablesController.eventos
@@ -55,6 +63,11 @@ router.post(
     RentaInflablesController.reservar
 );
 
+
+router.get('/inflables/caja/reservaciones/:id/contratos', RentaInflablesController.contratos);
+router.post('/inflables/caja/reservaciones/:id/contratos/generar', RentaInflablesController.generarContrato);
+router.get('/inflables/caja/reservaciones/:id/contratos/:version/pdf', RentaInflablesController.descargarContrato);
+router.get('/inflables/caja/reservaciones/:id/contratos/:version/firmado', RentaInflablesController.descargarFirma);
 
 router.post(
     '/inflables/caja/reservaciones/:id/contrato',

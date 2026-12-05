@@ -1,8 +1,11 @@
 'use strict';
 
 const TurnoCajaModel = require('../models/TurnoCajaModel');
+const RentaInflablesModel = require('../models/RentaInflablesModel');
+const GarantiasInflables = require('../models/GarantiasInflablesModel');
 
 const mensajes = Object.freeze({
+    garantia_registrada: 'Operación de garantía o cierre registrada correctamente.',
     abierto: 'Turno abierto correctamente. Ya puedes registrar cobros.',
     cerrado: 'Corte registrado y turno cerrado correctamente.',
     sin_turno: 'No hay un turno abierto que puedas cerrar.',
@@ -13,7 +16,7 @@ const mensajes = Object.freeze({
     corte_invalido: 'Introduce el efectivo contado y verifica los datos del turno.',
     fondo_invalido: 'Introduce un fondo inicial válido (ejemplo: 500.00).',
     finalizada: 'La reservación fue marcada como Finalizada.',
-    no_finalizada: 'No se pudo finalizar: el evento quizá no ha terminado, ya fue finalizado o fue cancelado.',
+    no_finalizada: 'No se pudo finalizar. Revisa la fecha, los pagos y la confirmación de devolución física.',
     id_invalido: 'Identificador de reservación inválido.',
     liquidada: '¡Pago final registrado! La reservación quedó liquidada.',
     sin_turno_pago: 'Debes abrir tu propio turno para registrar el pago final.',
@@ -49,6 +52,13 @@ exports.menu = async (req, res, next) => {
         ]);
 
         const resumen = caja ? await TurnoCajaModel.consultarResumen(caja.turno_id) : null;
+        const cargosRevision = res.locals.seccionRentas === 'pagos'
+            ? await RentaInflablesModel.cargosRevision()
+            : [];
+        const verGarantias = res.locals.seccionRentas === 'pagos' && res.locals.origenMenuRentas === 'inflables'
+            && (req.user.roles || []).some(rol => ['Administrador', 'Cajero rentas'].includes(rol));
+        const garantias = verGarantias ? await GarantiasInflables.listar() : [];
+        const devolucionesCanceladas = verGarantias ? await GarantiasInflables.cancelacionesPendientes() : [];
         const codigo = String(req.query.mensaje || '');
         return res.render('vistaMenuRentas', {
             user: req.user,
@@ -57,8 +67,12 @@ exports.menu = async (req, res, next) => {
             resumen,
             reservaciones,
             saldos,
+            cargosRevision,
+            verGarantias, garantias, devolucionesCanceladas,
+            avisoGarantia: verGarantias && req.query.aviso === 'garantia_registrada' ? mensajes.garantia_registrada : null,
+            ahoraLocal: require('../models/LimpiezaInflablesModel').ahoraLocal(),
             mensaje: mensajes[codigo] || null,
-            esError: !['abierto', 'cerrado', 'finalizada', 'liquidada'].includes(codigo)
+            esError: !['abierto', 'cerrado', 'finalizada', 'liquidada', 'garantia_registrada'].includes(codigo)
         });
     } catch (error) {
         next(error);
@@ -123,7 +137,7 @@ exports.finalizar = async (req, res, next) => {
             return res.redirect('/rentas?mensaje=id_invalido');
         }
 
-        const modificado = await TurnoCajaModel.finalizarReservacion(id);
+        const modificado = await TurnoCajaModel.finalizarReservacion(id, req.body?.confirmado === '1');
         return res.redirect(
             modificado
                 ? '/rentas?mensaje=finalizada'

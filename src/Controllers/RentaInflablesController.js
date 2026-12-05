@@ -1,5 +1,6 @@
 
 const RentaInflablesModel = require('../models/RentaInflablesModel');
+const Contratos = require('../models/ContratoInflablesModel');
 const cloudinary = require('../Database/Cloudinary');
 const { randomUUID } = require('node:crypto');
 
@@ -22,17 +23,17 @@ function enteroPositivo(valor) {
     return numero;
 }
 
-function dinero(valor) {
+function dinero(valor, concepto = 'anticipo') {
     if (!/^\d+(?:\.\d{1,2})?$/.test(String(valor ?? ''))) {
         throw errorHttp(
-            'Escribe un anticipo válido (máximo dos decimales).'
+            `Escribe un importe de ${concepto} válido (máximo dos decimales).`
         );
     }
 
     const numero = Number(valor);
 
     if (!Number.isFinite(numero) || numero < 0) {
-        throw errorHttp('Anticipo inválido.');
+        throw errorHttp(`Importe de ${concepto} inválido.`);
     }
 
     return numero;
@@ -149,6 +150,7 @@ function validarFormulario(body, userId) {
         inflable_id: enteroPositivo(
             body.inflable_id
         ),
+        garantia_mostrada: dinero(body.garantia_mostrada, 'garantía'),
 
         cliente,
         telefono,
@@ -221,22 +223,49 @@ function subirPDF(buffer, reservacionId) {
 
 class RentaInflablesController {
 
+    static async registrarContacto(req, res, next) {
+        try {
+            const observaciones = typeof req.body.observaciones === 'string' ? req.body.observaciones.trim() : '';
+            if (req.body.contactado !== '1' || observaciones.length > 1500) return res.status(400).send('Confirma el contacto y revisa las observaciones.');
+            await RentaInflablesModel.registrarContacto(enteroPositivo(req.params.id), enteroPositivo(req.user?.id ?? req.user?.id_usuario), observaciones);
+            return res.redirect('/admin/inflables/caja?ok=contacto');
+        } catch (error) {
+            if (error.status) return res.status(error.status).send(error.message);
+            return next(error);
+        }
+    }
+
+    static async confirmarReparacion(req, res, next) {
+        try {
+            await RentaInflablesModel.confirmarReparacion(enteroPositivo(req.params.id), enteroPositivo(req.user?.id ?? req.user?.id_usuario));
+            return res.redirect('/admin/inflables/caja?ok=incidencia');
+        } catch (error) {
+            if (error.status) return res.status(error.status).send(error.message);
+            return next(error);
+        }
+    }
+
     // MOSTRAR PANTALLA PRINCIPAL
     static async inicio(req, res) {
         try {
             const inflables =
                 await RentaInflablesModel.catalogo();
 
+            const cargosRevision = await RentaInflablesModel.cargosRevision();
+            const incidencias = await RentaInflablesModel.incidenciasPendientes();
+
             const aviso =
                 req.query.ok === 'reserva'
                     ? 'Reservación registrada correctamente.'
                     : req.query.ok === 'contrato'
                         ? 'Contrato firmado guardado correctamente.'
-                        : null;
+                        : req.query.ok === 'incidencia' ? 'Incidencia resuelta.' : req.query.ok === 'contacto' ? 'Contacto registrado.' : null;
 
             return res.render('vistaCajeroInflable', {
                 user: req.user,
                 inflables,
+                cargosRevision,
+                incidencias,
                 aviso
             });
 
@@ -322,7 +351,7 @@ class RentaInflablesController {
             );
 
             return res.redirect(
-                '/admin/inflables/caja?ok=reserva'
+                `/admin/inflables/caja/reservaciones/${id}/contratos?ok=reserva`
             );
 
         } catch (error) {
@@ -340,6 +369,70 @@ class RentaInflablesController {
     }
 
 
+    // Consultar las versiones sin cambiar el contrato.
+    static async contratos(req, res, next) {
+        try {
+            const id = enteroPositivo(req.params.id);
+            const datos = await Contratos.consultar(id);
+            return res.render('ContratoInflables', { ...datos, user: req.user, aviso: req.query.ok === 'firma' ? 'Contrato firmado registrado.' : req.query.ok === 'reserva' ? 'Reservación registrada correctamente. Ya puedes generar el contrato.' : null });
+        } catch (error) {
+            if (error.status) return res.status(error.status).send(error.message);
+            return next(error);
+        }
+    }
+
+    static async generarContrato(req, res, next) {
+        try {
+            const id = enteroPositivo(req.params.id);
+            await Contratos.generar(id, enteroPositivo(req.user?.id ?? req.user?.id_usuario));
+            return res.redirect(`/admin/inflables/caja/reservaciones/${id}/contratos`);
+        } catch (error) {
+            if (error.status) return res.status(error.status).send(error.message);
+            return next(error);
+        }
+    }
+
+    static async descargarContrato(req, res, next) {
+        try {
+            const id = enteroPositivo(req.params.id);
+            const version = enteroPositivo(req.params.version);
+            const documento = await Contratos.descargar(id, version);
+            res.set('Cache-Control', 'private, no-store');
+            res.set('Content-Type', 'application/pdf');
+            res.set('Content-Disposition', `inline; filename="INF-${id}-V${version}.pdf"`);
+            return res.send(documento.archivo_pdf_generado);
+        } catch (error) {
+            if (error.status) return res.status(error.status).send(error.message);
+            return next(error);
+        }
+    }
+
+    // El archivo firmado sigue en el almacenamiento privado que ya usaba ZABAVA.
+    static async descargarFirma(req, res, next) {
+        try {
+            const id = enteroPositivo(req.params.id);
+            const version = enteroPositivo(req.params.version);
+            const url = new URL(await Contratos.archivoFirmado(id, version));
+            const cuenta = cloudinary.config().cloud_name;
+            const prefijo = `/${cuenta}/raw/authenticated/`;
+            if (url.protocol !== 'https:' || url.hostname !== 'res.cloudinary.com' || !url.pathname.startsWith(prefijo)) {
+                throw errorHttp('El archivo histórico no usa la ruta privada esperada.', 409);
+            }
+            const archivo = decodeURIComponent(url.pathname.slice(prefijo.length)).replace(/^v\d+\//, '');
+            if (!/^contratosHelpingBee\/firma-\d+-[a-f0-9-]+\.pdf$/i.test(archivo)) {
+                throw errorHttp('El identificador del archivo histórico no es válido.', 409);
+            }
+            const enlace = cloudinary.utils.private_download_url(archivo, '', {
+                resource_type: 'raw', type: 'authenticated', expires_at: Math.floor(Date.now() / 1000) + 300
+            });
+            res.set('Cache-Control', 'private, no-store');
+            return res.redirect(enlace);
+        } catch (error) {
+            if (error.status) return res.status(error.status).send(error.message);
+            return next(error);
+        }
+    }
+
     // SUBIR PDF DEL CONTRATO FIRMADO
     static async subirContrato(req, res) {
         let subida = null;
@@ -347,9 +440,8 @@ class RentaInflablesController {
         try {
             const id = enteroPositivo(req.params.id);
 
-            const usuarioId = enteroPositivo(
-                req.user?.id ?? req.user?.id_usuario
-            );
+            const version = enteroPositivo(req.body.version);
+            if (req.body.confirmar_firma !== '1') throw errorHttp('Confirma que el contrato está firmado.');
 
             if (!req.file) {
                 throw errorHttp(
@@ -368,22 +460,7 @@ class RentaInflablesController {
                 );
             }
 
-            const registro =
-                await RentaInflablesModel.datosContrato(id);
-
-            if (!registro) {
-                throw errorHttp(
-                    'Reservación inexistente.',
-                    404
-                );
-            }
-
-            if (registro.archivo_pdf_url) {
-                throw errorHttp(
-                    'Ya tiene un contrato firmado.',
-                    409
-                );
-            }
+            await Contratos.validarFirma(id, version);
 
             // Subir el PDF autenticado
             subida = await subirPDF(
@@ -392,14 +469,10 @@ class RentaInflablesController {
             );
 
             // Guardar su URL en MySQL
-            await RentaInflablesModel.guardarContratoFirmado(
-                id,
-                usuarioId,
-                subida.secure_url
-            );
+            await Contratos.guardarFirma(id, version, subida.secure_url);
 
             return res.redirect(
-                '/admin/inflables/caja?ok=contrato'
+                `/admin/inflables/caja/reservaciones/${id}/contratos?ok=firma`
             );
 
         } catch (error) {

@@ -1,0 +1,81 @@
+<section class="card tarjeta mb-4" id="garantiasInflables">
+    <div class="card-body">
+        <h2 class="h5 fw-bold">Garantías y cierre económico</h2>
+        <p class="small text-secondary">La garantía no es parte del precio de renta. Los pagos y devoluciones se confirman manualmente.</p>
+        <% const puedeCobrar = caja && Number(user?.id ?? user?.id_usuario) === Number(caja.usuario_id); %>
+        <% if (!puedeCobrar) { %><p class="text-warning">Abre tu turno para registrar operaciones.</p><% } %>
+        <% if (!garantias.length) { %><p class="text-muted">No hay rentas para consultar.</p><% } %>
+        <div class="row g-2 mb-3">
+            <div class="col-md-8">
+                <label for="buscarGarantias" class="form-label">Buscar por folio, cliente o inflable</label>
+                <input id="buscarGarantias" class="form-control" placeholder="Buscar renta">
+            </div>
+            <div class="col-md-4">
+                <label for="estadoGarantias" class="form-label">Mostrar</label>
+                <select id="estadoGarantias" class="form-select">
+                    <option value="pendientes">Pendientes</option>
+                    <option value="cerradas">Cerradas</option>
+                    <option value="todas">Todas</option>
+                </select>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light"><tr><th>Folio / cliente</th><th>Garantía</th><th>Revisión</th><th>Acción</th></tr></thead>
+                <tbody id="listaGarantias">
+                    <% garantias.forEach(r => {
+                        const g = Math.round(Number(r.garantia_recibida) * 100);
+                        const d = Math.round(Number(r.cargo_dano || 0) * 100);
+                        const devolver = Math.max(0, g - d) / 100;
+                        const cobrar = Math.max(0, d - g) / 100;
+                        const cubierta = g === Math.round(Number(r.garantia_acordada) * 100);
+                        const liquidada = Number(r.renta_pagada) >= Number(r.tarifa_acordada);
+                    %>
+                        <tr data-estado="<%= r.fecha_cierre_economico ? 'cerradas' : 'pendientes' %>" <%= r.fecha_cierre_economico ? 'hidden' : '' %>>
+                            <td>#<%= r.id %> / <%= r.cliente %><br><small><%= r.inflable %></small><br><small><%= r.inicio_sql.slice(0,10) %> · <%= r.estado %></small></td>
+                            <td>Acordada: $<%= Number(r.garantia_acordada).toFixed(2) %><br>Recibida: $<%= Number(r.garantia_recibida).toFixed(2) %></td>
+                            <td>
+                                <% if (r.revision_id) { %>
+                                    Daño: $<%= (d/100).toFixed(2) %><br>Aplicada: $<%= (Math.min(g,d)/100).toFixed(2) %><br>
+                                    Devolver: $<%= devolver.toFixed(2) %><br>Cobrar: $<%= cobrar.toFixed(2) %>
+                                <% } else { %>Pendiente de devolución física<% } %>
+                            </td>
+                            <td style="min-width: 230px">
+                                <% if (r.fecha_cierre_economico) { %>
+                                    <span class="text-success fw-bold">Cierre registrado</span>
+                                <% } else if (puedeCobrar && r.estado === 'Reservada' && !cubierta && ahoraLocal < r.fin_sql) { %>
+                                    <form method="post" action="/rentas/inflables/<%= r.id %>/garantia">
+                                        <input type="hidden" name="accion" value="cobrar">
+                                        <input type="hidden" name="importe" value="<%= Number(r.garantia_acordada).toFixed(2) %>">
+                                        <%- include('MetodosGarantia') %>
+                                        <label class="form-check small"><input class="form-check-input" type="checkbox" name="confirmado" value="1" required> Recibí la garantía.</label>
+                                        <button class="btn btn-success btn-sm mt-1" type="submit">Cobrar garantía</button>
+                                    </form>
+                                <% } else if (puedeCobrar && r.estado === 'Reservada' && cubierta && liquidada && ahoraLocal >= r.inicio_sql && ahoraLocal < r.fin_sql) { %>
+                                    <form method="post" action="/rentas/inflables/<%= r.id %>/garantia">
+                                        <input type="hidden" name="accion" value="entregar">
+                                        <label class="form-check small"><input class="form-check-input" type="checkbox" name="confirmado" value="1" required> Confirmo entrega del inflable.</label>
+                                        <button class="btn btn-outline-primary btn-sm mt-1" type="submit">Registrar entrega</button>
+                                    </form>
+                                <% } else if (puedeCobrar && r.estado === 'Finalizada' && r.revision_id && cubierta && liquidada) { %>
+                                    <form method="post" action="/rentas/inflables/<%= r.id %>/garantia">
+                                        <input type="hidden" name="accion" value="cerrar">
+                                        <input type="hidden" name="importe" value="<%= (cobrar || devolver).toFixed(2) %>">
+                                        <% if (cobrar) { %><%- include('MetodosGarantia') %><% } %>
+                                        <% if (devolver) { %><p class="small mb-1">Método original: <%= r.metodo_garantia %></p><% } %>
+                                        <label class="form-check small"><input class="form-check-input" type="checkbox" name="confirmado" value="1" required>
+                                            <%= cobrar ? 'Recibí el pago adicional.' : devolver ? 'Entregué la devolución.' : 'Confirmo el cierre económico.' %>
+                                        </label>
+                                        <button class="btn btn-success btn-sm mt-1" type="submit">Cerrar económicamente</button>
+                                    </form>
+                                <% } else { %>
+                                    <span class="small text-muted"><%= !liquidada ? 'Pendiente de liquidación' : !cubierta ? 'Garantía pendiente' : r.estado === 'En uso' ? 'Entregado. Pendiente de devolución física' : r.estado === 'Reservada' && ahoraLocal >= r.fin_sql ? 'Confirma la devolución física en Cierre y revisión' : 'En espera de entrega o revisión' %></span>
+                                <% } %>
+                            </td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>

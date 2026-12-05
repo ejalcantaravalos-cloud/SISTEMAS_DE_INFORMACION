@@ -1,4 +1,5 @@
 const db = require('../Database/db').promise();
+const DisponibilidadInflables = require('./DisponibilidadInflablesModel');
 const mysql = require('mysql2/promise');
 
 function exigir(ok, mensaje) {
@@ -101,10 +102,12 @@ class ReservacionesEventosModel {
         // Usamos precio_completo en SQL, API y cotizador; tarifa_base solo para salones.
         const avisoTarifa = null;
         const inflables = await filas(c, `SELECT i.id,i.nombre,i.largo_m,i.ancho_m,i.alto_m,
-            i.precio_completo,
-            EXISTS(SELECT 1 FROM reservacion_inflable r WHERE r.inflable_id=i.id
-                AND r.estado<>'Cancelada' AND r.inicio<? AND r.fin>?) AS ocupado
-            FROM juegos_inflables i WHERE i.activo=1 ORDER BY i.nombre`, [d.fin,d.inicio]);
+            i.precio_completo FROM juegos_inflables i WHERE i.activo=1 ORDER BY i.nombre`);
+        // Los inflables incluidos en paquetes respetan el mismo margen de limpieza.
+        for (const inflable of inflables) {
+            const info = await DisponibilidadInflables.consultar(c, inflable.id, d.inicio, d.fin);
+            inflable.ocupado = info?.disponible ? 0 : 1;
+        }
         const menus = await filas(c, `SELECT id,nombre FROM menu WHERE activo=1
             AND (inicio_vigencia IS NULL OR inicio_vigencia<=?)
             AND (fin_vigencia IS NULL OR fin_vigencia>=?) ORDER BY nombre`, [d.inicio,d.inicio]);

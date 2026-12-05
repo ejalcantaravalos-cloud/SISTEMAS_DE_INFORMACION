@@ -1,16 +1,27 @@
-<!-- BARRA DE NAVEGACIÓN COMPARTIDA -->
-
-<nav class="hb-top py-3">
-    <div class="container-fluid hb-main px-3 px-lg-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
-
-        <a class="hb-brand" href="/rentas">
-            ZABAVA <span class="fw-normal small opacity-75">/ Rentas</span>
+<nav class="zb-nav no-imprimir" aria-label="Navegación de rentas">
+    <div class="zb-nav-interior">
+        <a class="zb-marca" href="/rentas">
+            <img src="/logo.jpeg" alt="" width="38" height="38">
+            <span><strong>ZABAVA</strong><small>Rentas</small></span>
         </a>
-
-        <a class="btn btn-sm btn-outline-light" href="<%= regreso %>">
-            <i class="bi bi-arrow-left me-1"></i>
-            <%= etiquetaRegreso %>
-        </a>
-
+        <div class="zb-nav-enlaces">
+            <% if (typeof regreso !== 'undefined' && regreso) { %>
+                <a class="zb-link" href="<%= regreso %>">
+                    <i class="bi bi-arrow-left" aria-hidden="true"></i> <%= etiquetaRegreso %>
+                </a>
+            <% } %>
+            <% if (typeof navegacionInflables !== 'undefined' && navegacionInflables) { %>
+                <a class="zb-link" href="/admin/inflables/caja?seccion=registrados">
+                    <i class="bi bi-clipboard-check" aria-hidden="true"></i> Mis reservaciones
+                </a>
+                <a class="zb-link <%= navegacionInflables === 'pagos' ? 'zb-activo' : '' %>" href="/rentas?seccion=pagos&amp;origen=inflables">
+                    <i class="bi bi-wallet2" aria-hidden="true"></i> Pagos y anticipos
+                </a>
+                <a class="zb-link <%= navegacionInflables === 'cierres' ? 'zb-activo' : '' %>" href="/rentas?seccion=cierres&amp;origen=inflables">
+                    <i class="bi bi-check2-circle" aria-hidden="true"></i> Cierre y revisión
+                </a>
+            <% } %>
+        </div>
+        <a class="zb-link zb-salir" href="/logout"><i class="bi bi-box-arrow-right" aria-hidden="true"></i> Salir</a>
     </div>
 </nav>

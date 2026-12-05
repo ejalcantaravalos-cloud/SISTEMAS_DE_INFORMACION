@@ -1,0 +1,66 @@
+<% if (incidencias.length) { %>
+    <section class="card border-warning mb-3">
+        <div class="card-body">
+            <h5 class="card-title">Reservaciones afectadas</h5>
+            <p class="small text-muted">Contacta al cliente antes de cancelar o cambiar su reservación. No se ha devuelto dinero automáticamente.</p>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>Folio</th><th>Inflable</th><th>Cliente</th><th>Instalación</th><th>Motivo</th><th>Acción</th></tr></thead>
+                    <tbody>
+                        <% incidencias.forEach(i => { %>
+                            <tr>
+                                <td><%= i.reservacion_id %></td>
+                                <td><%= i.inflable %></td>
+                                <td><%= i.cliente %><br><%= i.telefono %></td>
+                                <td><%= i.instalacion %><br>
+                                    <% if (i.estado_fisico === 'DISPONIBLE') { %>
+                                        <span class="text-success">Reparado</span>
+                                    <% } else if (i.estado_fisico === 'FUERA_SERVICIO' || i.dias_restantes <= 3) { %>
+                                        <span class="text-danger fw-bold">Urgente</span>
+                                    <% } else if (i.dias_restantes <= 7) { %>
+                                        <span class="text-warning fw-bold">Aviso preventivo</span>
+                                    <% } else { %>
+                                        <span class="text-muted">Seguimiento</span>
+                                    <% } %>
+                                </td>
+                                <td><%= i.motivo %></td>
+                                <td>
+                                    <% if (i.incluido_en_reservacion_salon_id) { %>
+                                        <a class="btn btn-outline-primary btn-sm" href="/rentas/cancelaciones/eventos">Consultar evento</a>
+                                    <% } else { %>
+                                        <a class="btn btn-outline-primary btn-sm" href="/rentas/cancelaciones/inflables?renta=<%= i.renta_id %>&accion=modificar">Modificar reservación</a>
+                                        <a class="btn btn-outline-danger btn-sm" href="/rentas/cancelaciones/inflables?renta=<%= i.renta_id %>&accion=cancelar">Cancelar</a>
+                                    <% } %>
+                                    <% if (i.fecha_contacto) { %>
+                                        <div class="small text-success">Cliente contactado</div>
+                                        <div class="small"><%= i.observaciones_contacto || '' %></div>
+                                    <% } else if ((user.roles || []).some(rol => ['Administrador', 'Cajero rentas'].includes(rol))) { %>
+                                        <form method="post" action="/admin/inflables/caja/incidencias/<%= i.id %>/contacto" class="mt-2">
+                                            <label class="form-check small">
+                                                <input type="checkbox" name="contactado" value="1" required class="form-check-input"> Confirmo que contacté al cliente
+                                            </label>
+                                            <textarea name="observaciones" class="form-control form-control-sm" maxlength="1500" rows="2" placeholder="Acuerdo o aviso realizado"></textarea>
+                                            <button class="btn btn-outline-primary btn-sm mt-1" type="submit">Registrar contacto</button>
+                                        </form>
+                                    <% } %>
+                                    <% if (i.estado_fisico === 'DISPONIBLE' && (user.roles || []).some(rol => ['Administrador', 'Cajero rentas'].includes(rol))) { %>
+                                        <form method="post" action="/admin/inflables/caja/incidencias/<%= i.id %>/reparacion" class="mt-1" onsubmit="return confirm('¿Confirmas que se puede prestar el servicio original sin cambios?');">
+                                            <button class="btn btn-outline-success btn-sm" type="submit">Confirmar reparación</button>
+                                        </form>
+                                    <% } %>
+                                </td>
+                            </tr>
+                        <% }) %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+<% } else { %>
+    <section class="card mb-3">
+        <div class="card-body">
+            <h5 class="card-title">Reservaciones afectadas</h5>
+            <p class="text-success mb-0">No hay incidencias pendientes.</p>
+        </div>
+    </section>
+<% } %>

@@ -2,6 +2,7 @@
 
 // Sigue la misma conexión mysql2 que utiliza el resto de HelpingBee.
 const db = require('../Database/db').promise();
+const LimpiezaInflablesModel = require('./LimpiezaInflablesModel');
 function fallo(mensaje, codigo, status = 409) {
     const error = new Error(mensaje);
     error.codigo = codigo;
@@ -12,6 +13,18 @@ function fallo(mensaje, codigo, status = 409) {
 function idValido(valor) {
     return Number.isSafeInteger(Number(valor)) && Number(valor) > 0;
 }
+
+// Una renta con garantía debe estar pagada antes de enviarla a revisión.
+const GARANTIA_CUBIERTA = `ri.garantia_acordada = 0 OR (
+    (SELECT COALESCE(SUM(pa.importe), 0) FROM pago_aplicacion pa
+        JOIN concepto_pago cp ON cp.id = pa.concepto_pago_id
+        WHERE pa.servicio_contratado_id = ri.servicio_contratado_id
+          AND cp.codigo = 'GARANTIA_INFLABLE') = ri.garantia_acordada
+    AND (SELECT COALESCE(SUM(pa.importe), 0) FROM pago_aplicacion pa
+        JOIN concepto_pago cp ON cp.id = pa.concepto_pago_id
+        WHERE pa.servicio_contratado_id = ri.servicio_contratado_id
+          AND cp.codigo IN ('ANTICIPO', 'SALDO', 'TOTAL')) >= ri.tarifa_acordada
+)`;
 
 function importeValido(valor) {
     const texto = String(valor ?? '').trim();
@@ -151,28 +164,33 @@ class TurnoCajaModel {
                 cl.nombre AS cliente,
                 ri.inicio,
                 ri.fin,
+                ri.garantia_acordada,
                 ri.estado
              FROM reservacion_inflable AS ri
              INNER JOIN juegos_inflables AS ji ON ji.id = ri.inflable_id
              INNER JOIN reservaciones AS r ON r.id = ri.reservacion_id
              INNER JOIN clientes AS cl ON cl.id = r.cliente_id
-             WHERE ri.fin <= NOW()
+             WHERE ri.fin <= ?
                AND ri.estado IN ('Reservada', 'En uso')
+               AND (${GARANTIA_CUBIERTA})
              ORDER BY ri.fin DESC
-             LIMIT 30`
+             LIMIT 30`,
+            [LimpiezaInflablesModel.ahoraLocal()]
         );
         return rows;
     }
 
-    static async finalizarReservacion(id) {
+    static async finalizarReservacion(id, confirmado = false) {
         // El estado solo cambia si el evento ya terminó.
         const [resultado] = await db.query(
-            `UPDATE reservacion_inflable
+            `UPDATE reservacion_inflable ri
              SET estado = 'Finalizada'
              WHERE id = ?
                AND estado IN ('Reservada', 'En uso')
-               AND fin <= NOW()`,
-            [id]
+               AND (${GARANTIA_CUBIERTA})
+               AND (ri.garantia_acordada = 0 OR ? = 1)
+               AND fin <= ?`,
+            [id, confirmado ? 1 : 0, LimpiezaInflablesModel.ahoraLocal()]
         );
         return resultado.affectedRows === 1;
     }

@@ -17,17 +17,17 @@ function exigir(ok, mensaje, status = 409) {
     }
 }
 
-function calcular(area, responsable, servicios, aplicaciones, apartadoOriginal) {
+function calcular(area, responsable, servicios, aplicaciones, apartadoOriginal, sinRetencion = false) {
     const total = servicios.reduce((n, r) => n + centavos(r.tarifa_acordada), 0);
     const pagado = aplicaciones.reduce((n, p) => n + centavos(p.importe), 0);
     const apartado = area === 'eventos' ? Math.ceil(total / 2) : apartadoOriginal;
     exigir([total, pagado, apartado].every(n => Number.isSafeInteger(n) && n >= 0),
         'Los importes de la reservación no son válidos.');
-    const retenido = responsable === 'cliente' ? Math.min(apartado, pagado) : 0;
+    const retenido = responsable === 'cliente' && !sinRetencion ? Math.min(apartado, pagado) : 0;
     const conservado = pagado - retenido;
     return {
         total, apartado, retenido, conservado,
-        nuevoAnticipo: responsable === 'cliente' ? Math.max(0, apartado - conservado) : 0,
+        nuevoAnticipo: responsable === 'cliente' && !sinRetencion ? Math.min(Math.max(0, total - conservado), Math.max(0, apartado - conservado)) : 0,
         saldo: Math.max(0, total - conservado)
     };
 }
@@ -55,7 +55,7 @@ async function preparar(c, area, principal, servicios, datos) {
             apartadoOriginal = original ? centavos(original.importe) : 0;
         }
     }
-    return { ...calcular(area, datos.responsable, servicios, aplicaciones, apartadoOriginal), aplicaciones };
+    return { ...calcular(area, datos.responsable, servicios, aplicaciones, apartadoOriginal, datos.sinRetencion), aplicaciones };
 }
 
 async function guardar(c, historiaId, f, datos) {
@@ -114,7 +114,7 @@ async function cobrar(c, area, historiaId, datos, usuarioId) {
     exigir(ultima && Number(ultima.id) === historiaId, 'Actualiza la lista antes de cobrar.');
     const [porCliente] = await filas(c, `SELECT h.id FROM reagendacion h
         JOIN reagendacion_finanzas f ON f.reagendacion_id = h.id
-        WHERE h.servicio_contratado_id = ? AND f.responsable = 'cliente' LIMIT 1`, [principal.servicio_contratado_id]);
+        WHERE h.servicio_contratado_id = ? AND f.responsable = 'cliente' AND h.inicio_anterior <> h.inicio_nuevo LIMIT 1`, [principal.servicio_contratado_id]);
     exigir(porCliente, 'No existe un nuevo apartado por reagendación del cliente.');
     const asociados = area === 'eventos' ? await filas(c, `SELECT * FROM reservacion_inflable
         WHERE incluido_en_reservacion_salon_id = ? ORDER BY id FOR UPDATE`, [principal.id]) : [];
